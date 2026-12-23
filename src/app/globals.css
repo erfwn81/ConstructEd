@@ -1,0 +1,146 @@
+@import "tailwindcss";
+
+@theme {
+  /* Only the lecture hall palette exists. Amber is for being lost and getting help. */
+  --color-*: initial;
+  --color-white: #ffffff;
+  --color-deep: #16307a;
+  --color-seat: #5f7dd6;
+  --color-light: #8ba2e6;
+  --color-pale: #e6ecff;
+  --color-amber: #ffb84d;
+  --color-ink: #15224d;
+  --color-on-amber: #1c1a3a;
+
+  --font-sans: var(--font-rethink), var(--font-rethink-ext), ui-sans-serif, system-ui, sans-serif;
+
+  --radius-sheet: 28px;
+}
+
+/* A small phone, or a phone with its keyboard open: everything a bit tighter. */
+@custom-variant short {
+  @media (width < 64rem) and (height <= 620px) {
+    @slot;
+  }
+}
+
+/* Too short to fit both halves, such as a phone on its side: the page scrolls. */
+@custom-variant stubby {
+  @media (width < 64rem) and ((height <= 500px) or ((width <= 350px) and (height <= 620px))) {
+    @slot;
+  }
+}
+
+/* Writing a message on a small screen: the blue half makes room for the chat. */
+@custom-variant writing {
+  @media (width < 64rem) and (height <= 620px) {
+    main:has([data-composer]:focus-within) & {
+      @slot;
+    }
+  }
+}
+
+@layer base {
+  html {
+    background: var(--color-deep);
+    color: var(--color-ink);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.45;
+    --focus-ring: var(--color-deep);
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p,
+  li {
+    text-wrap: pretty;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+/* Focus rings have to show up on whatever is behind them. */
+@utility surface-deep {
+  background-color: var(--color-deep);
+  color: var(--color-white);
+  --focus-ring: var(--color-white);
+}
+
+@utility surface-white {
+  background-color: var(--color-white);
+  color: var(--color-ink);
+  --focus-ring: var(--color-deep);
+}
+
+@utility surface-pale {
+  background-color: var(--color-pale);
+  color: var(--color-ink);
+  --focus-ring: var(--color-deep);
+}
+
+/* A seat: softer top, squarer base. */
+@utility seat-shape {
+  border-radius: 38% 38% 17% 17% / 42% 42% 19% 19%;
+}
+
+@utility pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/*
+ * The one animated moment: when everyone has agreed, every seat in the group
+ * folds over at once and the names are on the other side.
+ */
+.seat-turn {
+  transform-style: preserve-3d;
+  transition: transform 900ms cubic-bezier(0.3, 0.1, 0.2, 1);
+}
+
+.seat-turn[data-shown="true"] {
+  transform: rotateX(180deg);
+}
+
+.seat-turn > * {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.seat-turn > :last-child {
+  transform: rotateX(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seat-turn {
+    transition: none;
+  }
+}
+
+dialog::backdrop {
+  background: rgb(21 34 77 / 0.6);
+}
