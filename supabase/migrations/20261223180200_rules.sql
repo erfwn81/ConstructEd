@@ -299,6 +299,13 @@ create function rowmate.lock_class(p_class_id uuid) returns void
 language sql set search_path = ''
 as $$ select pg_advisory_xact_lock(hashtextextended(p_class_id::text, 0)) $$;
 
+-- Messages in one class are saved one after the other. Otherwise a message with
+-- a lower number could show up after a higher one, and an app that asks for
+-- "everything after the last one" would never see it.
+create function rowmate.lock_chat(p_class_id uuid) returns void
+language sql set search_path = ''
+as $$ select pg_advisory_xact_lock(hashtextextended(p_class_id::text, 2)) $$;
+
 create function rowmate.log_action(
   p_me rowmate.accounts_in_class, p_action text,
   p_identity_id uuid default null, p_message_id uuid default null, p_detail text default null

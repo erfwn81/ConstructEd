@@ -46,8 +46,10 @@ $$;
 -- A topic lasts as long as someone's tap on it, and at least a day.
 create function rowmate.is_current_topic(p_topic rowmate.topics) returns boolean
 language sql stable set search_path = ''
-return p_topic.created_at > now() - interval '24 hours'
-  or exists (select from rowmate.active_signals where topic_id = p_topic.id);
+return p_topic.taken_down_at is null and (
+  p_topic.created_at > now() - interval '24 hours'
+  or exists (select from rowmate.active_signals where topic_id = p_topic.id)
+);
 
 create function rowmate.add_topic(p_me rowmate.accounts_in_class, p_text text) returns uuid
 language plpgsql set search_path = ''
@@ -59,6 +61,12 @@ declare
 begin
   -- New words show up while others type, so they follow the rules of the chat.
   perform rowmate.check_may_write(p_me);
+  if exists (
+    select from rowmate.topics
+    where class_id = (p_me).class_id and lower(label) = lower(v_label) and taken_down_at is not null
+  ) then
+    perform rowmate.refuse('Those words were taken down in this class. Say it another way.');
+  end if;
   -- Two topics are never merged for the student, but two with the very same
   -- words would look like a mistake, so ask which one they mean.
   if exists (
@@ -133,6 +141,37 @@ begin
   v_before := rowmate.shown_counts(p_class_id);
   delete from rowmate.signals where account_id = v_me.id and kind = p_kind;
   perform rowmate.tell_counts_changed(p_class_id, v_before);
+end
+$$;
+
+-- Topics are words that the whole class can read, so they can be reported like a
+-- message. Whoever looks after the class takes one down right away, and so do
+-- three reports from different people. It doesn't come back.
+create function public.report_topic(p_topic_id uuid) returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_class_id uuid;
+  v_me rowmate.accounts_in_class;
+  v_before jsonb;
+begin
+  select class_id into v_class_id from rowmate.topics where id = p_topic_id;
+  v_me := rowmate.me_in(v_class_id);
+  perform rowmate.lock_class(v_class_id);
+  if exists (select from rowmate.topics where id = p_topic_id and taken_down_at is not null) then
+    return;
+  end if;
+
+  insert into rowmate.topic_reports (topic_id, reporter_id) values (p_topic_id, v_me.id) on conflict do nothing;
+  if rowmate.looks_after(v_me) then
+    perform rowmate.log_action(v_me, 'take-down-topic');
+  elsif (select count(*) from rowmate.topic_reports where topic_id = p_topic_id) < 3 then
+    return;
+  end if;
+  v_before := rowmate.shown_counts(v_class_id);
+  update rowmate.topics set taken_down_at = now() where id = p_topic_id;
+  delete from rowmate.signals where topic_id = p_topic_id;
+  perform rowmate.tell_counts_changed(v_class_id, v_before);
 end
 $$;
 

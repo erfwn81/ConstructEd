@@ -80,7 +80,7 @@ describe("the functions", () => {
         "agree_to_names", "am_in_class", "answer_meeting", "answer_suggestion", "block_person", "can_listen",
         "clear_tap", "delete_message", "get_class", "get_class_settings", "get_message", "get_messages", "join_class",
         "leave_group", "look_up_class", "make_class", "mute_person", "my_classes", "my_school_ending", "pause_chat",
-        "replace_link", "report_message", "review_message", "save_class_details", "save_free_times", "send_message",
+        "replace_link", "report_message", "report_topic", "review_message", "save_class_details", "save_free_times", "send_message",
         "set_class_chat", "suggest_nickname", "tap", "unblock_person", "unmute_person",
       ].map((name) => `public.${name}`),
     );
@@ -124,6 +124,7 @@ describe("an outsider", () => {
       ["block_person", { p_class_id: course.id, p_identity_id: seat }],
       ["tap", { p_class_id: course.id, p_kind: "lost", p_topic_id: topicId }],
       ["clear_tap", { p_class_id: course.id, p_kind: "lost" }],
+      ["report_topic", { p_topic_id: topicId }],
       ["save_free_times", { p_class_id: course.id, p_times: ["tue-eve"] }],
       ["answer_suggestion", { p_group_id: groupId, p_accept: true }],
       ["leave_group", { p_group_id: groupId }],

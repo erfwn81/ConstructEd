@@ -39,6 +39,7 @@ grant execute on function
   public.unblock_person(uuid, uuid),
   public.tap(uuid, text, uuid, text),
   public.clear_tap(uuid, text),
+  public.report_topic(uuid),
   public.save_free_times(uuid, text[]),
   public.answer_suggestion(uuid, boolean),
   public.leave_group(uuid),
