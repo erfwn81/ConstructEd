@@ -21,17 +21,10 @@ next-env.d.ts
 /supabase/.temp
 /supabase/.branches
 
-# hosting and editors
+# hosting, keys and files that belong to one computer
 .vercel
-.DS_Store
-.idea
-.vscode
-npm-debug.log*
-*.pem
 *.pem
 *.key
-
-# files that belong to one computer
 .DS_Store
 .idea/
 .vscode/
