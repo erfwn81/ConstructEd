@@ -92,6 +92,7 @@ language plpgsql stable security definer set search_path = ''
 as $$
 declare
   v_me rowmate.accounts_in_class := rowmate.me_reading(p_class_id, p_group_id);
+  v_chat_id uuid := coalesce(p_group_id, p_class_id);
   v_limit integer := least(greatest(coalesce(p_limit, 30), 1), 100);
   v_before bigint;
   v_after bigint;
@@ -103,23 +104,19 @@ begin
   if p_group_id is null and not (select chat_on from rowmate.classes where id = p_class_id) then
     return jsonb_build_object('hasMore', false, 'messages', '[]'::jsonb);
   end if;
-  select seq into v_before from rowmate.messages
-  where id = p_before and class_id = p_class_id and group_id is not distinct from p_group_id;
-  select seq into v_after from rowmate.messages
-  where id = p_after and class_id = p_class_id and group_id is not distinct from p_group_id;
+  select seq into v_before from rowmate.messages where id = p_before and chat_id = v_chat_id;
+  select seq into v_after from rowmate.messages where id = p_after and chat_id = v_chat_id;
 
   if v_after is not null then
     v_found := array(
       select m from rowmate.messages as m
-      where m.class_id = p_class_id and m.group_id is not distinct from p_group_id and m.seq > v_after
-        and not rowmate.is_blocked(m, v_me.id)
+      where m.chat_id = v_chat_id and m.seq > v_after and not rowmate.is_blocked(m, v_me.id)
       order by m.seq limit v_limit + 1
     );
   else
     v_found := array(
       select m from rowmate.messages as m
-      where m.class_id = p_class_id and m.group_id is not distinct from p_group_id
-        and (v_before is null or m.seq < v_before)
+      where m.chat_id = v_chat_id and (v_before is null or m.seq < v_before)
         and not rowmate.is_blocked(m, v_me.id)
       order by m.seq desc limit v_limit + 1
     );

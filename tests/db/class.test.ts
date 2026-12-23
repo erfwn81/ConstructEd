@@ -172,6 +172,43 @@ describe("class chat", () => {
     expect(await get({ p_after: noise!.id })).toMatchObject({ hasMore: false, messages: wanted.slice(1).map((id) => ({ id })) });
   });
 
+  it("reads only the messages it shows, however long a class has been talking", async () => {
+    const course = await TestClass.make(db, 1);
+    const [a] = course.students as [Student];
+    const { id: name } = (await course.see(a)).me;
+    await db.rows(
+      `insert into rowmate.messages (class_id, identity_id, body)
+       select $1, $2, 'message ' || i from generate_series(1, 3000) as i returning null`,
+      [course.id, name],
+    );
+    await db.sql.exec("analyze rowmate.messages");
+    const [middle] = await db.rows<{ id: string }>("select id from rowmate.messages where body = 'message 1500'");
+    const [last] = await db.rows<{ id: string }>("select id from rowmate.messages where body = 'message 2999'");
+
+    // Statistics of this very transaction, so they are exact.
+    const read = `(seq_tup_read + idx_tup_fetch)::int from pg_stat_xact_user_tables
+                  where schemaname = 'rowmate' and relname = 'messages'`;
+    const pages = [
+      { before: null, after: null, shown: 30 },
+      { before: middle!.id, after: null, shown: 30 },
+      { before: null, after: last!.id, shown: 1 },
+    ];
+    for (const { before, after, shown } of pages) {
+      const [page] = await db.queryAs<{ shown: number; read: number }>(
+        a,
+        `with start as materialized (select ${read}),
+         answer as materialized (select int4 as already, public.get_messages($1, null, $2, $3) as page from start)
+         select jsonb_array_length(page -> 'messages') as shown, (select ${read} and page is not null) - already as read
+         from answer`,
+        [course.id, before, after],
+      );
+      expect(page!.shown).toBe(shown);
+      expect(page!.read).toBeGreaterThanOrEqual(shown);
+      // One more tells whether there are others, and one is the message it starts from.
+      expect(page!.read).toBeLessThanOrEqual(shown + 2);
+    }
+  });
+
   it("lets one message through every few seconds, class and groups together", async () => {
     const course = await TestClass.make(db, 3);
     const groupId = await course.openGroup(course.students);
