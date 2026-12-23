@@ -141,6 +141,20 @@
   }
 }
 
+/*
+ * For words that would only flash by, such as "This group isn't here" in the
+ * moment between leaving a group and seeing the class again.
+ */
+@utility not-at-once {
+  animation: not-at-once 0s 400ms backwards;
+}
+
+@keyframes not-at-once {
+  from {
+    visibility: hidden;
+  }
+}
+
 dialog::backdrop {
   background: rgb(21 34 77 / 0.6);
 }

@@ -65,7 +65,9 @@ function OpenClass({ classId, userId, children }: { classId: string; userId: str
       <main className="surface-deep flex min-h-dvh flex-col items-center justify-center gap-4 px-6 text-center">
         <h1 className="text-3xl font-extrabold">{isGone ? "This class isn't here" : "The class didn't open"}</h1>
         <p role="alert" className="max-w-sm">
-          {wordsFor(error)}
+          {isGone
+            ? "You may have joined with another school email. If not, open the link that a classmate shared."
+            : wordsFor(error)}
         </p>
         <div className="flex flex-wrap justify-center gap-3">
           {!isGone && (

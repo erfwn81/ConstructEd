@@ -20,6 +20,7 @@ import { ClassFields, fromDraft, toDraft } from "../account/class-fields.tsx";
 import { Button } from "../ui/button.tsx";
 import { clockText, dayText } from "../ui/clock.ts";
 import { BackIcon } from "../ui/icons.tsx";
+import { useKeepFocus } from "../ui/keep-focus.ts";
 import { SeatMark } from "../ui/seat-mark.tsx";
 import { Problem, Sheet } from "../ui/sheet.tsx";
 import { LinesField } from "../ui/text-field.tsx";
@@ -62,7 +63,7 @@ export function SettingsScreen() {
 
 function Part({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section aria-label={title}>
+    <section {...useKeepFocus<HTMLElement>()} aria-label={title} className="focus:outline-none">
       <h2 className="mb-2 text-2xl leading-tight font-extrabold">{title}</h2>
       {children}
     </section>
@@ -155,11 +156,13 @@ function LookingAfterTheClass({ lookingAfter, reportsToReview }: { lookingAfter:
         <ReplaceLink onReplace={() => thenReload(lookingAfter.replaceLink())} />
       </Part>
       <Details details={settings.details} onSave={(details) => thenReload(lookingAfter.saveDetails(details))} />
-      {settings.muted.length > 0 && (
-        <Part title="Muted people">
+      <Part title="Muted people">
+        {settings.muted.length === 0 ? (
+          <p>Nobody. To mute someone, tap the three dots next to their name in the class chat.</p>
+        ) : (
           <People people={settings.muted} undo="Unmute" onUndo={(id) => thenReload(lookingAfter.unmutePerson(id))} />
-        </Part>
-      )}
+        )}
+      </Part>
       <Log actions={settings.log} />
     </>
   );

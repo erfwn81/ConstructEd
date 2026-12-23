@@ -7,6 +7,7 @@ import { useAction } from "@/data/use-action.ts";
 import { Button } from "../ui/button.tsx";
 import { clockText, dayText } from "../ui/clock.ts";
 import { CloseIcon, DownIcon, MoreIcon } from "../ui/icons.tsx";
+import { useKeepFocus } from "../ui/keep-focus.ts";
 import { SeatMark } from "../ui/seat-mark.tsx";
 import { MessageSheet } from "./message-sheet.tsx";
 
@@ -37,6 +38,7 @@ export function ChatLog({
   const [actingOn, setActingOn] = useState<ChatMessage[] | null>(null);
   const [justBlocked, setJustBlocked] = useState<Identity | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const keepFocus = useKeepFocus<HTMLDivElement>("[role=log]");
   const atEnd = useRef(true);
   const before = useRef<{ firstId: string | undefined; height: number }>({ firstId: undefined, height: 0 });
   const [unseen, setUnseen] = useState(false);
@@ -82,7 +84,7 @@ export function ChatLog({
   }
 
   return (
-    <>
+    <div {...keepFocus} className="contents">
       <div className="relative min-h-0 flex-1">
         <div
           ref={scroller}
@@ -104,7 +106,7 @@ export function ChatLog({
               </Button>
             </div>
           )}
-          {messages.length === 0 && <div className="py-6 text-center">{empty}</div>}
+          {messages.length === 0 && <div className="py-6 text-center text-balance">{empty}</div>}
           <ol className="flex flex-col">
             {messages.map((message, i) => (
               <Message
@@ -129,7 +131,7 @@ export function ChatLog({
           onBlocked={setJustBlocked}
         />
       )}
-    </>
+    </div>
   );
 }
 

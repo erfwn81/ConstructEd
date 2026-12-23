@@ -8,6 +8,7 @@ import type { ClassSnapshot, GroupSuggestion, LitTopic, TapKind } from "@/data/t
 import { useAction } from "@/data/use-action.ts";
 import { GroupSeats } from "../group/group-seats.tsx";
 import { Button, ButtonLink } from "../ui/button.tsx";
+import { useKeepFocus } from "../ui/keep-focus.ts";
 import { SeatingChart } from "./seating-chart.tsx";
 import { ShareButton } from "./share-link.tsx";
 import { freeTogether, groupTitle, helpSentence, peopleCount } from "./words.ts";
@@ -21,7 +22,11 @@ export function Hall({ onNeedTimes, onJoined }: { onNeedTimes: () => void; onJoi
   const { course, suggestion } = snapshot;
 
   return (
-    <section aria-label="Lecture hall" className="surface-deep shrink-0 px-4 pt-3 pb-11 sm:px-6 short:pt-1.5 short:pb-9 writing:hidden lg:flex lg:min-h-0 lg:flex-col lg:overflow-y-auto lg:px-10 lg:pt-8 lg:pb-10">
+    <section
+      {...useKeepFocus<HTMLElement>()}
+      aria-label="Lecture hall"
+      className="surface-deep shrink-0 px-4 pt-3 pb-11 focus:outline-none sm:px-6 short:pt-1.5 short:pb-9 writing:hidden lg:flex lg:min-h-0 lg:flex-col lg:overflow-y-auto lg:px-10 lg:pt-8 lg:pb-10"
+    >
       <header className="mb-2 flex items-baseline justify-between gap-3 lg:mb-4">
         <h1 className="text-xl leading-tight font-extrabold lg:text-3xl">{course.name}</h1>
         <p className="shrink-0 text-[15px] text-pale">{peopleCount(course.people)}</p>
