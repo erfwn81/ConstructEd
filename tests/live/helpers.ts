@@ -1,5 +1,6 @@
 import { expect, test as base, type BrowserContextOptions, type Page } from "@playwright/test";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { expectAccessible } from "../e2e/helpers.ts";
 
 const { API_URL, PUBLISHABLE_KEY, MAILPIT_URL } = JSON.parse(process.env.LOCAL_SUPABASE!) as Record<string, string>;
 
@@ -29,7 +30,7 @@ export const test = base.extend<{ newStudent: (email?: string) => Promise<Studen
   },
 });
 
-export { expect };
+export { expect, expectAccessible };
 
 let people = 0;
 export function newEmail(host = "unc.edu"): string {
@@ -52,9 +53,9 @@ export async function readCode(email: string, after: number): Promise<string> {
 export async function signIn({ page, email }: Student): Promise<void> {
   // The mailbox rounds down to whole seconds.
   const after = Date.now() - 1000;
-  await page.getByLabel("School email").fill(email);
+  await page.getByRole("textbox", { name: "School email" }).fill(email);
   await page.getByRole("button", { name: "Send me a code" }).click();
-  await page.getByLabel("6-digit code").fill(await readCode(email, after));
+  await page.getByRole("textbox", { name: "6-digit code" }).fill(await readCode(email, after));
   await page.getByRole("button", { name: "Confirm" }).click();
 }
 
@@ -63,7 +64,7 @@ export async function makeClass(owner: Student, name: string): Promise<string> {
   const { page } = owner;
   await page.goto("/classes/new");
   await signIn(owner);
-  await page.getByLabel("Class name").fill(name);
+  await page.getByRole("textbox", { name: "Class name" }).fill(name);
   await page.getByRole("button", { name: "Make the class" }).click();
   await expect(page.getByText("You're the first one here.")).toBeVisible();
   await page.getByRole("button", { name: "Share the link" }).click();

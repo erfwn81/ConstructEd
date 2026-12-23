@@ -1,11 +1,5 @@
-import { AxeBuilder } from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { expect, joinClass, makeClass, test, type Student } from "./helpers.ts";
-
-async function expectAccessible(page: Page, where: string): Promise<void> {
-  const { violations } = await new AxeBuilder({ page }).analyze();
-  expect(violations.map(({ id, nodes }) => `${id}: ${nodes.map((node) => node.target.join(" ")).join(", ")}`), where).toEqual([]);
-}
+import { expect, expectAccessible, joinClass, makeClass, test, type Student } from "./helpers.ts";
 
 const pickTimes = async (page: Page) => {
   await page.getByRole("button", { name: "Tuesday evening" }).click();
@@ -34,19 +28,19 @@ test("four students go from a link to a study group with names", async ({ newStu
 
   await test.step("three people are lost on the same thing", async () => {
     await first.page.getByRole("button", { name: "I'm lost" }).click();
-    await first.page.getByLabel(/^Say it your way/).fill("I don't get osmosis");
+    await first.page.getByRole("textbox", { name: /^Say it your way/ }).fill("I don't get osmosis");
     await first.page.getByRole("button", { name: "Post it" }).click();
     await pickTimes(first.page);
     await expect(first.page.getByText("You're lost on osmosis.")).toBeVisible();
 
     await second.page.getByRole("button", { name: "I'm lost" }).click();
-    await second.page.getByLabel(/^Say it your way/).fill("osmos");
+    await second.page.getByRole("textbox", { name: /^Say it your way/ }).fill("osmos");
     // The words come up, without a number while there are fewer than three.
     await second.page.getByRole("button", { name: "osmosis", exact: true }).click();
     await pickTimes(second.page);
 
     await owner.page.getByRole("button", { name: "I'm lost" }).click();
-    await owner.page.getByLabel(/^Say it your way/).fill("osmosis");
+    await owner.page.getByRole("textbox", { name: /^Say it your way/ }).fill("osmosis");
     await owner.page.getByRole("button", { name: "osmosis", exact: true }).click();
     await expect(helper.page.getByRole("heading", { name: "3 seats are lost on osmosis" })).toBeVisible();
     await pickTimes(owner.page);
@@ -76,7 +70,7 @@ test("four students go from a link to a study group with names", async ({ newStu
     for (const [i, { page }] of everyone.entries()) {
       for (const other of everyone) await expect(other.page.getByText("Names appear when everyone agrees")).toBeVisible();
       await page.getByRole("button", { name: "Show my name" }).click();
-      await page.getByLabel(/^Your name/).fill(names[i]!);
+      await page.getByRole("textbox", { name: /^Your name/ }).fill(names[i]!);
       await page.getByRole("dialog").getByRole("button", { name: "Show my name" }).click();
     }
     for (const { page } of everyone) {

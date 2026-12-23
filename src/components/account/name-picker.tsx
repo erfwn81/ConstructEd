@@ -34,7 +34,9 @@ export function NamePicker({ names }: { names: ReturnType<typeof useNameChoice> 
   const { kind, setKind, nickname, error, shuffle, realName, setRealName } = names;
   return (
     <fieldset>
-      <legend className="text-2xl leading-tight font-extrabold">Pick your name in this class</legend>
+      <legend>
+        <h2 className="text-2xl leading-tight font-extrabold">Pick your name in this class</h2>
+      </legend>
       <p className="mt-1.5 mb-4">You can pick differently in every class.</p>
       <div className="-mx-2 space-y-2">
         <Choice
