@@ -45,7 +45,9 @@ export async function findAddressProblem(email: string, link: string | null): Pr
   return ask<string | null>(supabase(), "check_address", { p_email: email, p_link: link });
 }
 
-export const CODE_LENGTH = 6;
+/** Supabase can be set to send codes of 6 to 10 digits. Ours have 8. */
+export const SHORTEST_CODE = 6;
+export const LONGEST_CODE = 10;
 /** Supabase sends one email a minute to an address. */
 export const NEXT_CODE_MS = 60_000;
 

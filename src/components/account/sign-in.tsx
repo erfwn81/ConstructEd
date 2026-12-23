@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  CODE_LENGTH,
   findAddressProblem,
+  LONGEST_CODE,
   NEXT_CODE_MS,
   sendCode,
+  SHORTEST_CODE,
   signInWithCode,
   useSession,
   type Session,
@@ -71,7 +72,7 @@ function EmailForm({
       }}
     >
       <h2 className="text-2xl leading-tight font-extrabold">Confirm your school email</h2>
-      <p className="mt-1.5 mb-6">We&apos;ll send you a {CODE_LENGTH}-digit code. There&apos;s no password.</p>
+      <p className="mt-1.5 mb-6">We&apos;ll send you a code. There&apos;s no password.</p>
       <TextField
         label="School email"
         hint={hint}
@@ -137,19 +138,19 @@ function CodeForm({
       </p>
       <TextField
         ref={box}
-        label={`${CODE_LENGTH}-digit code`}
+        label="Code"
         name="code"
         inputMode="numeric"
         autoComplete="one-time-code"
         value={code}
         onChange={(event) => {
-          setCode(event.target.value.replace(/\D/g, "").slice(0, CODE_LENGTH));
+          setCode(event.target.value.replace(/\D/g, "").slice(0, LONGEST_CODE));
           clearProblem();
         }}
       />
       <div className="mt-5">
         <Problem>{problem}</Problem>
-        <Button type="submit" look="deep" className="min-h-12 w-full" disabled={busy || code.length < CODE_LENGTH}>
+        <Button type="submit" look="deep" className="min-h-12 w-full" disabled={busy || code.length < SHORTEST_CODE}>
           Confirm
         </Button>
       </div>

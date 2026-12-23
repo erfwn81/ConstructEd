@@ -40,11 +40,11 @@ create function public.can_listen(p_channel text) returns boolean
 language sql stable security definer set search_path = ''
 as $$
   select case
-    when (select auth.uid()) is null then false
-    when p_channel = 'person:' || (select auth.uid()) then true
+    when (select rowmate.my_user_id()) is null then false
+    when p_channel = 'person:' || (select rowmate.my_user_id()) then true
     when p_channel like 'class:%' then exists (
       select from rowmate.accounts_in_class
-      where class_id::text = substr(p_channel, 7) and user_id = (select auth.uid())
+      where class_id::text = substr(p_channel, 7) and user_id = (select rowmate.my_user_id())
     )
     else false
   end

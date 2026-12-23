@@ -60,16 +60,16 @@ describe("the tables", () => {
   });
 });
 
-describe("the functions", () => {
-  const callableBy = async (role: string) =>
-    (
-      await db.rows<{ name: string }>(
-        `select nspname || '.' || proname as name from pg_proc join pg_namespace n on n.oid = pronamespace
-         where nspname in ('public', 'rowmate') and has_function_privilege($1, pg_proc.oid, 'execute') order by 1`,
-        [role],
-      )
-    ).map(({ name }) => name);
+const callableBy = async (role: string) =>
+  (
+    await db.rows<{ name: string }>(
+      `select nspname || '.' || proname as name from pg_proc join pg_namespace n on n.oid = pronamespace
+       where nspname in ('public', 'rowmate') and has_function_privilege($1, pg_proc.oid, 'execute') order by 1`,
+      [role],
+    )
+  ).map(({ name }) => name);
 
+describe("the functions", () => {
   it("let a visitor who hasn't signed in check an address and a link, and nothing else", async () => {
     expect(await callableBy("anon")).toEqual(["public.check_address", "public.look_up_class"]);
   });
@@ -101,8 +101,14 @@ describe("the functions", () => {
   });
 });
 
+/** The functions that don't need a class, or that say themselves whether someone is in it. */
+const FOR_ANYONE = [
+  "am_in_class", "can_listen", "check_address", "join_class", "look_up_class", "make_class", "my_classes",
+  "my_school_ending", "suggest_nickname",
+];
+
 describe("an outsider", () => {
-  it("can't read, write or change anything in a class", async () => {
+  it("can't read, write or change anything in a class, and neither can a stolen password", async () => {
     const course = await TestClass.make(db, 4);
     const [a, b, c] = course.students as [Student, Student, Student];
     const messageId = await course.say(a, "Is the quiz on Friday?");
@@ -112,7 +118,13 @@ describe("an outsider", () => {
     const meetingId = (await course.see(a)).groups[0]!.meeting!.id;
 
     const other = await TestClass.make(db, 0);
-    const outsiders = [await db.signUp(), other.owner];
+    // The last two have the account of someone in the class, but never opened its mailbox.
+    const outsiders = [
+      await db.signUp(),
+      other.owner,
+      { ...a, signedInWith: "password" },
+      { ...course.owner, signedInWith: "password" },
+    ];
     const attempts: [string, Record<string, unknown>][] = [
       ["get_class", { p_class_id: course.id }],
       ["get_class_settings", { p_class_id: course.id }],
@@ -123,6 +135,7 @@ describe("an outsider", () => {
       ["send_message", { p_class_id: course.id, p_text: "hello", p_group_id: groupId }],
       ["report_message", { p_message_id: messageId, p_reason: "spam" }],
       ["block_person", { p_class_id: course.id, p_identity_id: seat }],
+      ["unblock_person", { p_class_id: course.id, p_identity_id: seat }],
       ["tap", { p_class_id: course.id, p_kind: "lost", p_topic_id: topicId }],
       ["clear_tap", { p_class_id: course.id, p_kind: "lost" }],
       ["report_topic", { p_topic_id: topicId }],
@@ -138,7 +151,11 @@ describe("an outsider", () => {
       ["pause_chat", { p_class_id: course.id, p_minutes: 60 }],
       ["set_class_chat", { p_class_id: course.id, p_on: false }],
       ["replace_link", { p_class_id: course.id }],
+      ["save_class_details", { p_class_id: course.id, p_name: "Mine now", p_room: null, p_meets: null, p_endings: ["duke.edu"], p_places: ["Here"] }],
     ];
+    // A new function has to be added to one of the two lists.
+    const covered = new Set([...attempts.map(([name]) => name), ...FOR_ANYONE]);
+    expect([...covered].map((name) => `public.${name}`).sort()).toEqual(await callableBy("authenticated"));
     for (const who of outsiders) {
       for (const [name, args] of attempts) {
         const refusal = await refusalOf(db.call(who, name, args));
@@ -146,6 +163,9 @@ describe("an outsider", () => {
         await expectNoSecrets(refusal.everything, outsiders);
       }
       expect(await db.call(who, "am_in_class", { p_class_id: course.id })).toBe(false);
+      expect(JSON.stringify(await db.call(who, "my_classes"))).not.toContain(course.id);
+      const { link } = await course.see(course.owner);
+      expect((await db.call<{ joinedId: string | null }>(who, "look_up_class", { p_link: link })).joinedId).toBeNull();
     }
     // Someone else's class sounds exactly like one that doesn't exist.
     const missing = await refusalOf(db.call(outsiders[0]!, "get_class", { p_class_id: crypto.randomUUID() }));
@@ -358,6 +378,10 @@ describe("live events", () => {
     expect(await listen(null, classChannel)).toEqual([]);
     expect(await listen(student, `person:${student.userId}`)).toHaveLength(1);
     expect(await listen(student, `person:${course.owner.userId}`)).toEqual([]);
+    const withPassword = { ...student, signedInWith: "password" };
+    for (const channel of [classChannel, `person:${student.userId}`]) {
+      expect(await listen(withPassword, channel)).toEqual([]);
+    }
     for (const channel of ["", "class:", "class:%", "person:", "person:null", "class:" + "0".repeat(36)]) {
       expect(await listen(outsider, channel)).toEqual([]);
     }

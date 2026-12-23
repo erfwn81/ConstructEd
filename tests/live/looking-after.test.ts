@@ -137,10 +137,10 @@ test("only the right people get in, and a dropped connection catches up", async 
     await page.getByRole("textbox", { name: "School email" }).fill(email);
     await page.getByRole("button", { name: "Send me a code" }).click();
     const code = await readCode(email, after);
-    await page.getByRole("textbox", { name: "6-digit code" }).fill(code === "000000" ? "111111" : "000000");
+    await page.getByRole("textbox", { name: "Code" }).fill(`${code.slice(0, -1)}${(Number(code.at(-1)) + 1) % 10}`);
     await page.getByRole("button", { name: "Confirm" }).click();
     await expect(page.getByRole("main").getByRole("alert")).toContainText("That code is wrong or too old.");
-    await page.getByRole("textbox", { name: "6-digit code" }).fill(code);
+    await page.getByRole("textbox", { name: "Code" }).fill(code);
     await page.getByRole("button", { name: "Confirm" }).click();
     await expect(page.getByRole("heading", { name: "Pick your name in this class" })).toBeVisible();
     await expectAccessible(page, "pick a name");
