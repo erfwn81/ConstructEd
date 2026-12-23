@@ -2,8 +2,9 @@
 
 import { useRef } from "react";
 import { meetingTimeText } from "@/core/meeting.ts";
-import { useAction, useClassData } from "@/data/class-data-context.tsx";
+import { useClassData } from "@/data/class-data-context.tsx";
 import type { GroupMeeting } from "@/data/types.ts";
+import { useAction } from "@/data/use-action.ts";
 import { Button } from "../ui/button.tsx";
 import { CheckIcon } from "../ui/icons.tsx";
 import { Problem } from "../ui/sheet.tsx";
@@ -12,7 +13,7 @@ import { Problem } from "../ui/sheet.tsx";
 export function MeetingCard({ groupId, meeting }: { groupId: string; meeting: GroupMeeting }) {
   const data = useClassData();
   const { busy, problem, run } = useAction();
-  const { id, option, isSet, iSaidYes } = meeting;
+  const { id, option, isSet, isOver, iSaidYes } = meeting;
   const card = useRef<HTMLElement>(null);
   const answer = (choice: "yes" | "another") => run(() => data.answerMeeting(groupId, id, choice));
 
@@ -25,17 +26,21 @@ export function MeetingCard({ groupId, meeting }: { groupId: string; meeting: Gr
     >
       <p role="status" className="flex items-center gap-1.5 text-[15px]">
         {isSet && <CheckIcon size={16} />}
-        {isSet
-          ? "Your meeting is set"
-          : iSaidYes
-            ? "You said yes. It's set once everyone does."
-            : "Everyone is free then. Does it work for you?"}
+        {isOver
+          ? isSet
+            ? "This is when you met. Want to do it again?"
+            : "That time has passed before everyone said yes."
+          : isSet
+            ? "Your meeting is set"
+            : iSaidYes
+              ? "You said yes. It's set once everyone does."
+              : "Everyone is free then. Does it work for you?"}
       </p>
       <h2 className="text-xl leading-snug font-extrabold">{meetingTimeText(option)}</h2>
       <p>{option.place}</p>
-      {!isSet && (
+      {(!isSet || isOver) && (
         <div className="mt-3 flex flex-wrap gap-2 short:mt-2">
-          {!iSaidYes && (
+          {!iSaidYes && !isOver && (
             <Button
               look="deep"
               disabled={busy}
@@ -48,7 +53,7 @@ export function MeetingCard({ groupId, meeting }: { groupId: string; meeting: Gr
             </Button>
           )}
           <Button look="outline" disabled={busy} onClick={() => answer("another")}>
-            Ask for another
+            {isOver ? "Find a new time" : "Ask for another"}
           </Button>
         </div>
       )}

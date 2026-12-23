@@ -80,10 +80,10 @@ describe("the visitor's two minutes", () => {
 
     const { id } = visitor.joinSuggestedGroup();
     visitor.wait(5);
-    expect(visitor.group(id).messages.length).toBeGreaterThan(0);
+    expect(visitor.group(id).messages!.length).toBeGreaterThan(0);
     expect(world.sendGroupMessage(id, "why does the water move at all?", visitor.now)).toEqual({ ok: true });
     visitor.wait(4);
-    expect(visitor.group(id).messages.at(-1)!.mine).toBe(false);
+    expect(visitor.group(id).messages!.at(-1)!.mine).toBe(false);
 
     expect(world.answerMeeting(id, visitor.group(id).meeting!.id, "yes", visitor.now)).toEqual({ ok: true });
     visitor.waitFor((seen) => seen.groups[0]!.meeting!.isSet, "the meeting");

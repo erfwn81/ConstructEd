@@ -27,6 +27,10 @@ export interface DemoState {
   groups: DemoGroup[];
   /** Sets of people that the visitor turned down, as identity ids. */
   turnedDown: string[][];
+  /** Identity ids of classmates that the visitor blocked. */
+  blocked: string[];
+  /** Ids of messages and topics that the visitor reported. */
+  reported: string[];
   /** Classmates who tapped because the visitor did, and the time they all have free. */
   company: { people: number[]; freeTime: FreeTime | null };
   /** Lines that were already said, so nobody repeats one. */
@@ -36,7 +40,7 @@ export interface DemoState {
   queue: ScheduledEvent[];
 }
 
-export const STATE_VERSION = 1;
+export const STATE_VERSION = 2;
 export const ME = 0;
 export const MESSAGES_PER_PAGE = 20;
 
@@ -118,6 +122,8 @@ export function createDemoState(seed: string, now: number): DemoState {
     olderMessages: Math.max(0, messages.length - MESSAGES_PER_PAGE),
     groups: [],
     turnedDown: [],
+    blocked: [],
+    reported: [],
     company: { people: [], freeTime: null },
     saidLines: [],
     chatterSaid: 0,

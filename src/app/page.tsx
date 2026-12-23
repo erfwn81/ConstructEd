@@ -3,15 +3,23 @@ import type { ReactNode } from "react";
 import { SeatingChart } from "@/components/class/seating-chart.tsx";
 import { ButtonLink } from "@/components/ui/button.tsx";
 import { Wordmark } from "@/components/ui/seat-mark.tsx";
+import { HAS_REAL_CLASSES } from "@/data/live/setup.ts";
 
 export default function HomePage() {
   return (
     <div className="surface-deep flex min-h-dvh flex-col">
       <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-5 pt-4 sm:px-8 lg:pt-7">
         <Wordmark />
-        <Link href="/privacy" className="inline-flex min-h-11 items-center rounded-full px-2 font-bold hover:underline">
-          Privacy
-        </Link>
+        <nav aria-label="Rowmate" className="flex gap-2 sm:gap-5">
+          {HAS_REAL_CLASSES && (
+            <Link href="/classes" className="inline-flex min-h-11 items-center rounded-full px-2 font-bold hover:underline">
+              Your classes
+            </Link>
+          )}
+          <Link href="/privacy" className="inline-flex min-h-11 items-center rounded-full px-2 font-bold hover:underline">
+            Privacy
+          </Link>
+        </nav>
       </header>
 
       <main className="flex flex-1 flex-col">
@@ -28,8 +36,13 @@ export default function HomePage() {
               <ButtonLink href="/demo" look="white" className="min-h-14 px-8 text-lg">
                 Try the demo class
               </ButtonLink>
-              <p className="text-[15px] text-pale">No account. About two minutes.</p>
+              {HAS_REAL_CLASSES && (
+                <ButtonLink href="/classes/new" look="outlineOnDeep" className="min-h-14 px-7 text-lg">
+                  Make a class
+                </ButtonLink>
+              )}
             </div>
+            <p className="mt-4 text-[15px] text-pale">The demo needs no account and takes about two minutes.</p>
           </div>
           <SeatingChart people={73} lost={9} lostOn="osmosis" imLost={false} seed="home" className="w-full" />
         </section>
@@ -63,7 +76,11 @@ export default function HomePage() {
 
       <footer className="surface-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-8 gap-y-1 px-5 pb-8 text-[15px] sm:px-8">
-          <p>Classes with a school email aren&apos;t open yet. The demo runs the same screens and the same matching.</p>
+          <p>
+            {HAS_REAL_CLASSES
+              ? "Got a link from a classmate? Open it and confirm your school email to join their class."
+              : "Real classes aren't set up on this copy yet. The demo runs the same screens and the same matching."}
+          </p>
           <Link href="/privacy" className="inline-flex min-h-11 items-center font-bold text-deep underline underline-offset-4">
             How privacy works
           </Link>

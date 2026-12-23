@@ -7,11 +7,13 @@ import { browser } from "react-dom";
 import { ClassDataProvider } from "@/data/class-data-context.tsx";
 import { DemoClassData } from "@/data/demo/demo-class-data.ts";
 import type { ClassLinks } from "@/data/types.ts";
+import { SeatsIcon, TopBar } from "../class/top-bar.tsx";
 
 const LINKS: ClassLinks = {
   class: "/demo",
   // A plain page with the id after "?", so opening a group needs no server.
   group: (groupId) => `/demo/group?id=${encodeURIComponent(groupId)}`,
+  settings: null,
 };
 
 /** Runs the simulated class in this tab and keeps its label on every demo screen. */
@@ -69,18 +71,15 @@ export function DemoLoading() {
 
 function DemoBar({ children }: { children?: ReactNode }) {
   return (
-    <header className="surface-pale flex min-h-11 shrink-0 items-center justify-between gap-2 pr-1 pl-1 text-[15px] sm:px-3 lg:px-7">
+    <TopBar>
       <div className="flex min-w-0 items-center">
         <Link href="/" aria-label="Rowmate home" className="grid size-11 shrink-0 place-items-center rounded-full">
-          <span aria-hidden="true" className="flex gap-0.5">
-            <span className="seat-shape h-3.5 w-4 bg-deep" />
-            <span className="seat-shape h-3.5 w-4 bg-seat" />
-          </span>
+          <SeatsIcon />
         </Link>
         <p className="leading-tight font-bold">Demo with simulated classmates</p>
       </div>
       {children}
-    </header>
+    </TopBar>
   );
 }
 

@@ -2,8 +2,8 @@
 
 import { useId, useRef, useState } from "react";
 import { LONGEST_MESSAGE } from "@/core/message-rules.ts";
-import { useAction } from "@/data/class-data-context.tsx";
 import type { Outcome } from "@/data/types.ts";
+import { useAction } from "@/data/use-action.ts";
 import { Button } from "../ui/button.tsx";
 import { Problem } from "../ui/sheet.tsx";
 

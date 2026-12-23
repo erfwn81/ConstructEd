@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import type { FreeTime } from "@/core/free-times.ts";
-import { useAction, useClassData, useClassSnapshot } from "@/data/class-data-context.tsx";
+import { useClassData, useClassSnapshot } from "@/data/class-data-context.tsx";
+import { useAction } from "@/data/use-action.ts";
 import { Button } from "../ui/button.tsx";
 import { Problem, Sheet } from "../ui/sheet.tsx";
 import { FreeTimeGrid } from "./free-time-grid.tsx";
