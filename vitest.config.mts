@@ -7,7 +7,7 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts", "tests/{db,functions}/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "tests/{db,functions,class-data}/**/*.test.ts"],
     // Starting PostgreSQL inside a test takes a few seconds.
     hookTimeout: 60_000,
     testTimeout: 30_000,
