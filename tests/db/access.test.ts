@@ -361,6 +361,49 @@ describe("a classmate", () => {
   });
 });
 
+describe("a deleted account", () => {
+  it("takes every trace of the person with it, and leaves the others alone", async () => {
+    const course = await TestClass.make(db, 5);
+    const [a, b, c, d] = course.students as [Student, Student, Student, Student];
+    const groupId = await course.openGroup([a, b, c]);
+    const message = await course.say(a, "Words to forget");
+    await course.say(a, "Group words to forget", groupId);
+    await course.say(b, "Words to keep", groupId);
+    await db.call(a, "agree_to_names", { p_group_id: groupId, p_real_name: "Zoe Forgotten" });
+    const meetingId = (await course.see(a)).groups[0]!.meeting!.id;
+    await db.call(a, "answer_meeting", { p_group_id: groupId, p_meeting_id: meetingId, p_answer: "yes" });
+    await db.call(d, "report_message", { p_message_id: message, p_reason: "mean" });
+    const { id: name } = (await course.see(a)).me;
+    await db.call(d, "block_person", { p_class_id: course.id, p_identity_id: name });
+    await course.getLost(a, "photosynthesis");
+    await db.call(course.owner, "mute_person", { p_class_id: course.id, p_identity_id: name });
+    const [account] = await db.rows<{ id: string }>("select id from rowmate.accounts_in_class where user_id = $1", [a.userId]);
+
+    /** Every place that still holds one of these, such as "messages: Words to forget". */
+    const tablesWith = async (traces: string[]) => {
+      const tables = await db.rows<{ name: string }>("select tablename as name from pg_tables where schemaname = 'rowmate'");
+      const found: string[] = [];
+      for (const { name: table } of tables) {
+        const rows = JSON.stringify(await db.rows(`select * from rowmate.${table}`));
+        found.push(...traces.filter((trace) => rows.includes(trace)).map((trace) => `${table}: ${trace}`));
+      }
+      return found;
+    };
+    const traces = [a.userId, account!.id, name, "Words to forget", "Group words to forget", "Zoe Forgotten"];
+    const before = await tablesWith(traces);
+    for (const trace of traces) expect(before.some((place) => place.endsWith(trace))).toBe(true);
+
+    await db.rows("delete from auth.users where id = $1", [a.userId]);
+    expect(await tablesWith(traces)).toEqual([]);
+    const topics = await db.rows("select created_by from rowmate.topics where class_id = $1 and label = 'photosynthesis'", [
+      course.id,
+    ]);
+    expect(topics).toEqual([{ created_by: null }]);
+    expect((await course.read(b, groupId)).map(({ text }) => text)).toEqual(["Words to keep"]);
+    expect((await course.see(b)).groups[0]!.seats).toHaveLength(2);
+  });
+});
+
 describe("live events", () => {
   const listen = (who: Student | null, channel: string) =>
     db.queryAs(who, "select * from realtime.messages", [], channel);

@@ -37,8 +37,9 @@ export default function PrivacyPage() {
             <li>A picture of seats where the lit ones are picked at random. They match nobody.</li>
           </ul>
           <p>
-            Nobody sees your email, or that you blocked or reported someone. A group sees only the free times that all of
-            you have in common.
+            Nobody sees your email, or that you blocked or reported someone. Whoever looks after the class sees how many
+            people reported a message and why, never who. A group sees only the free times that all of you have in
+            common.
           </p>
         </Part>
 
@@ -63,7 +64,16 @@ export default function PrivacyPage() {
             <li>What lost you, linked to you, so you can take it back. It stops counting after 24 hours.</li>
             <li>Blocks, reports, and what was done to look after the class.</li>
           </ul>
-          <p>A message that is removed has its words erased, not just hidden.</p>
+          <p>
+            All of this is stored with Supabase, a hosting service, and an email service delivers your codes. A message
+            that is removed has its words erased, not just hidden.
+          </p>
+          <p>
+            The rest stays until the class or your account is deleted. There&apos;s no button for that yet, so ask
+            whoever runs this copy of Rowmate. Deleting your account takes your names, messages and answers with it. A
+            topic you added stays, with nothing that links it to you. Supabase&apos;s own log of sign-ins can keep your
+            email address for longer.
+          </p>
         </Part>
 
         <Part title="The demo stays in your browser">
