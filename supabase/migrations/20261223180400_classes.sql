@@ -116,6 +116,35 @@ begin
 end
 $$;
 
+-- What is wrong with an address for a class, or null.
+create function rowmate.address_problem(p_host text, p_class_id uuid) returns text
+language sql stable set search_path = ''
+as $$
+  select 'This class is for ' || string_agg(domain, ' or ' order by domain) || ' addresses, and yours is at '
+    || p_host || '.'
+  from rowmate.class_domains where class_id = p_class_id
+  having not bool_or(rowmate.is_within(p_host, domain))
+$$;
+
+-- The app asks before it sends a code, so nobody waits for one that would get
+-- them nowhere. The answer is what to tell them, or null. It says nothing that
+-- the class's link doesn't already show, and the same rules run again when
+-- someone makes or joins a class.
+create function public.check_address(p_email text, p_link text default null) returns text
+language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  v_host text := rowmate.email_host(btrim(p_email));
+begin
+  if v_host is null or v_host !~ '^[^\s@]+\.[^\s@]+$' or btrim(p_email) ~ '\s' then
+    return 'That doesn''t look like an email address. Check it for a typo.';
+  elsif rowmate.is_public_provider(v_host) then
+    return 'Use your school email. An address at ' || v_host || ' can''t make or join a class.';
+  end if;
+  return rowmate.address_problem(v_host, (select id from rowmate.classes where link = p_link));
+end
+$$;
+
 create function public.make_class(
   p_name text, p_room text, p_meets text, p_time_zone text, p_endings text[], p_kind text, p_shown_name text
 ) returns uuid
@@ -178,6 +207,7 @@ as $$
 declare
   v_email text := rowmate.my_email();
   v_class_id uuid;
+  v_problem text;
   v_me rowmate.accounts_in_class;
 begin
   select id into v_class_id from rowmate.classes where link = p_link;
@@ -190,13 +220,9 @@ begin
   ) then
     return v_class_id;
   end if;
-  if not exists (
-    select from rowmate.class_domains
-    where class_id = v_class_id and rowmate.is_within(rowmate.email_host(v_email), domain)
-  ) then
-    perform rowmate.refuse('This class is for ' || (
-      select string_agg(domain, ' or ' order by domain) from rowmate.class_domains where class_id = v_class_id
-    ) || ' addresses, and you signed in with one at ' || rowmate.email_host(v_email) || '.');
+  v_problem := rowmate.address_problem(rowmate.email_host(v_email), v_class_id);
+  if v_problem is not null then
+    perform rowmate.refuse(v_problem);
   end if;
   -- One mailbox, one person. Otherwise sam+1, sam+2 and sam+3 could hide a
   -- message on their own.

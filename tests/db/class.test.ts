@@ -33,6 +33,20 @@ describe("joining a class", () => {
     expect((await course.see(course.owner)).course.people).toBe(3);
   });
 
+  it("says what is wrong with an address before any code is sent to it", async () => {
+    const course = await TestClass.make(db, 0);
+    const { link } = await course.see(course.owner);
+    const check = (email: string, link?: string) =>
+      db.call<string | null>(null, "check_address", { p_email: email, p_link: link ?? null });
+    for (const email of ["sam@unc.edu", " Sam@Live.UNC.edu "]) expect(await check(email, link)).toBeNull();
+    expect(await check("sam@notunc.edu", link)).toBe("This class is for unc.edu addresses, and yours is at notunc.edu.");
+    expect(await check("sam@duke.edu")).toBeNull();
+    // An old link says nothing about any class.
+    expect(await check("sam@duke.edu", "0123456789abcdef0123")).toBeNull();
+    for (const email of ["sam@gmail.com", "sam@mail.yahoo.com"]) expect(await check(email)).toMatch(/^Use your school email/);
+    for (const email of ["", "sam", "sam@", "sam@unc", "sam lee@unc.edu"]) expect(await check(email)).toMatch(/typo/);
+  });
+
   it("needs an address that a code or link has confirmed", async () => {
     const course = await TestClass.make(db, 0);
     for (const how of [{ confirmed: false }, { method: "password" }]) {
@@ -172,11 +186,16 @@ describe("class chat", () => {
     const course = await TestClass.make(db, 3);
     const [a] = course.students as [Student];
     await expect(db.call(a, "set_class_chat", { p_class_id: course.id, p_on: false })).rejects.toThrow(/Only the person who made/);
+    await course.say(a, "before");
     await db.call(course.owner, "set_class_chat", { p_class_id: course.id, p_on: false });
     expect((await course.see(a)).chatOn).toBe(false);
     await expect(course.say(a, "hello")).rejects.toThrow(/Class chat is off/);
+    expect(await course.read(a)).toEqual([]);
     const groupId = await course.openGroup(course.students);
     await course.say(a, "hello group", groupId);
+    expect(await course.read(a, groupId)).toMatchObject([{ text: "hello group" }]);
+    await db.call(course.owner, "set_class_chat", { p_class_id: course.id, p_on: true });
+    expect(await course.read(a)).toMatchObject([{ text: "before" }]);
   });
 
   it("can be paused for an exam, groups and new topics included", async () => {
@@ -278,7 +297,9 @@ describe("reports", () => {
     const id = await course.say(a, "Unkind in private", groupId);
     await report(b, id);
     expect((await course.read(c, groupId))[0]!.state).toBe("shown");
+    await db.takeEvents();
     await report(c, id);
+    expect((await db.takeEvents()).filter(({ event }) => event === "message")).toHaveLength(3);
     for (const who of [a, b, c]) {
       expect((await course.read(who, groupId))[0]).toMatchObject({ state: "hidden", text: "" });
     }

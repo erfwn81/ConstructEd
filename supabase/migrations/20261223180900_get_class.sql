@@ -88,7 +88,14 @@ begin
       ),
       'realName', coalesce(v_me.real_name, case when v_identity.kind = 'real' then v_identity.name end, '')
     ),
-    'topics', rowmate.lit_topics(p_class_id),
+    -- Without the ones the caller reported.
+    'topics', coalesce((
+      select jsonb_agg(topic order by i)
+      from jsonb_array_elements(rowmate.lit_topics(p_class_id)) with ordinality as lit (topic, i)
+      where not exists (
+        select from rowmate.topic_reports where topic_id = (topic ->> 'id')::uuid and reporter_id = v_me.id
+      )
+    ), '[]'),
     'firstDay', rowmate.first_day_count(p_class_id),
     'taps', (
       select jsonb_build_object(

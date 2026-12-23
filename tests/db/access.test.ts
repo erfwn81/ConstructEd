@@ -70,18 +70,19 @@ describe("the functions", () => {
       )
     ).map(({ name }) => name);
 
-  it("let a visitor who hasn't signed in look up a link and nothing else", async () => {
-    expect(await callableBy("anon")).toEqual(["public.look_up_class"]);
+  it("let a visitor who hasn't signed in check an address and a link, and nothing else", async () => {
+    expect(await callableBy("anon")).toEqual(["public.check_address", "public.look_up_class"]);
   });
 
   it("are open to students only by name", async () => {
     expect(await callableBy("authenticated")).toEqual(
       [
         "agree_to_names", "am_in_class", "answer_meeting", "answer_suggestion", "block_person", "can_listen",
-        "clear_tap", "delete_message", "get_class", "get_class_settings", "get_message", "get_messages", "join_class",
-        "leave_group", "look_up_class", "make_class", "mute_person", "my_classes", "my_school_ending", "pause_chat",
-        "replace_link", "report_message", "report_topic", "review_message", "save_class_details", "save_free_times", "send_message",
-        "set_class_chat", "suggest_nickname", "tap", "unblock_person", "unmute_person",
+        "check_address", "clear_tap", "delete_message", "get_class", "get_class_settings", "get_message",
+        "get_messages", "join_class", "leave_group", "look_up_class", "make_class", "mute_person", "my_classes",
+        "my_school_ending", "pause_chat", "replace_link", "report_message", "report_topic", "review_message",
+        "save_class_details", "save_free_times", "send_message", "set_class_chat", "suggest_nickname", "tap",
+        "unblock_person", "unmute_person",
       ].map((name) => `public.${name}`),
     );
   });

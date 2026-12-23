@@ -4,7 +4,8 @@
 -- who may listen only once per connection.
 --
 --   class:<class id>    events: class, messages, message (with a message id)
---   person:<user id>    events: class, group (with a group id)
+--   person:<user id>    events: class, group (with a group id), and message
+--                       (with the id of a message in one of their groups)
 
 create function rowmate.tell_class(p_class_id uuid, p_event text, p_id uuid default null) returns void
 language sql set search_path = ''
