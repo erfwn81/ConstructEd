@@ -84,6 +84,28 @@ describe("a class in several browsers", () => {
     expect(browser.see.hasOlderMessages).toBe(false);
   });
 
+  it("shows nothing twice after the messages at both ends went away with their author's account", async () => {
+    const course = await TestClass.make(project.db, 2);
+    const [reader, leaving] = course.students as [Student, Student];
+    const older = Array.from({ length: 5 }, (_, i) => `Older ${i}`);
+    const kept = Array.from({ length: 28 }, (_, i) => `Kept ${i}`);
+    for (const text of older) await course.say(course.owner, text);
+    await course.say(leaving, "First on the page");
+    for (const text of kept) await course.say(course.owner, text);
+    await course.say(leaving, "Last on the page");
+    const scrolling = await FakeBrowser.open(project, reader, course.id);
+    const waiting = await FakeBrowser.open(project, reader, course.id);
+    open.push(scrolling, waiting);
+    for (const { see } of open) expect(texts(see)).toEqual(["First on the page", ...kept, "Last on the page"]);
+    await project.db.rows("delete from auth.users where id = $1", [leaving.userId]);
+
+    await scrolling.data.loadOlderMessages(null);
+    expect(texts(scrolling.see)).toEqual([...older.slice(3), ...kept]);
+    await course.say(course.owner, "After");
+    await project.passOnEvents();
+    await eventually(() => expect(texts(waiting.see)).toEqual([...older.slice(4), ...kept, "After"]));
+  });
+
   it("stays the same object until something changes", async () => {
     const { browsers } = await openClass(1);
     const [owner, student] = browsers as [FakeBrowser, FakeBrowser];

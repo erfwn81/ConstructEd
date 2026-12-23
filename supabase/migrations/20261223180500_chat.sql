@@ -106,6 +106,11 @@ begin
   end if;
   select seq into v_before from rowmate.messages where id = p_before and chat_id = v_chat_id;
   select seq into v_after from rowmate.messages where id = p_after and chat_id = v_chat_id;
+  -- That message went away with its author's account. There is more, but not
+  -- from here: the reader has to start over from the newest messages.
+  if coalesce(p_before, p_after) is not null and v_before is null and v_after is null then
+    return jsonb_build_object('hasMore', true, 'messages', '[]'::jsonb);
+  end if;
 
   if v_after is not null then
     v_found := array(

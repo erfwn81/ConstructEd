@@ -154,6 +154,18 @@ describe("class chat", () => {
     expect(newer.hasMore).toBe(false);
   });
 
+  it("says to start over when the message to go on from went away with its author's account", async () => {
+    const course = await TestClass.make(db, 2);
+    const [reader, leaving] = course.students as [Student, Student];
+    await course.say(course.owner, "Still here");
+    const gone = await course.say(leaving, "Not for long");
+    await db.rows("delete from auth.users where id = $1", [leaving.userId]);
+    const get = (args: object) => db.call<Page>(reader, "get_messages", { p_class_id: course.id, ...args });
+    expect(await get({ p_after: gone })).toEqual({ hasMore: true, messages: [] });
+    expect(await get({ p_before: gone })).toEqual({ hasMore: true, messages: [] });
+    expect(await get({})).toMatchObject({ hasMore: false, messages: [{ text: "Still here" }] });
+  });
+
   it("fills a page even when most of it came from someone the reader blocked", async () => {
     const course = await TestClass.make(db, 2);
     const [reader, spammer] = course.students as [Student, Student];
