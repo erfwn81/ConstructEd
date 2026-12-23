@@ -2,6 +2,7 @@ import type { ChatMessage } from "../types.ts";
 import { oneAtATime } from "./one-at-a-time.ts";
 
 export interface MessagePage {
+  /** With no messages it means: the message you asked from is gone, so start over. */
   hasMore: boolean;
   messages: ChatMessage[];
 }
@@ -32,6 +33,7 @@ export class LiveChat {
       const { messages, hasMore } = await this.#get({ p_after: last.id, p_limit: 100 });
       this.messages = [...(this.messages ?? []), ...messages];
       if (!hasMore) return;
+      if (messages.length === 0) break;
     }
     this.#isStale = false;
     try {
@@ -50,6 +52,7 @@ export class LiveChat {
     const { messages, hasMore } = await this.#get({ p_before: first.id });
     // The chat may have started over meanwhile.
     if (this.messages?.[0]?.id !== first.id) return;
+    if (hasMore && messages.length === 0) return this.startOver();
     this.messages = [...messages, ...this.messages];
     this.hasOlder = hasMore;
   });

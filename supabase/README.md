@@ -42,7 +42,7 @@ The tests in `tests/db/` try every row of this table.
 | `groups`, `group_members` | Suggested, open and closed groups, and each person's answer |
 | `meetings`, `meeting_answers` | Each time and place a group was offered, and who said yes |
 | `reveal_votes` | A yes to showing names, with the name to show |
-| `messages` | Class chat and group chats. A removed message has an empty `body` |
+| `messages` | Class chat and group chats. `chat_id` is the group, or else the class. A removed message has an empty `body` |
 | `blocks`, `reports`, `topic_reports`, `mutes` | Safety |
 | `action_log` | What was done to look after a class, and by whom |
 | `nickname_words`, `blocked_words`, `blocked_phrases`, `public_email_providers` | Word lists, which can be edited without touching the app |
@@ -73,7 +73,7 @@ The app calls them with `client.rpc(name, args)`, which is `POST /rest/v1/rpc/<n
 | Function | What it does |
 | --- | --- |
 | `get_class(p_class_id)` | Everything on the class screen except messages |
-| `get_messages(p_class_id, p_group_id?, p_before?, p_after?, p_limit?)` | `{messages, hasMore}`: the newest ones, or those before or after a message |
+| `get_messages(p_class_id, p_group_id?, p_before?, p_after?, p_limit?)` | `{messages, hasMore}`: the newest ones, or those before or after a message. `hasMore` with no messages means that message is gone, so start over |
 | `get_message(p_message_id)` | One message again, after it changed |
 | `send_message(p_class_id, p_text, p_group_id?)` | Sends and answers with the message |
 | `report_message(p_message_id, p_reason)` | `mean`, `identity`, `spam` or `other` |
