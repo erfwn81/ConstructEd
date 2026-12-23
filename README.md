@@ -8,21 +8,25 @@ Rowmate is a web app for college classes, built for the ConstructEd 2026 educati
 
 ## What works today
 
-Milestone 1 of 4 is done: the whole path from "I'm lost" to names, in a demo class that runs in the browser with 40 simulated classmates.
+Milestones 1 and 2 of 4 are done. The demo class runs in the browser with 40 simulated classmates. Real classes work from a shared link to a group with names. They have been tested with several students at once against Supabase on a computer, but not yet on a hosted Supabase project.
 
 | Milestone | What it adds | Status |
 | --- | --- | --- |
 | 1. The core in the demo | Class screen, chat, three buttons, matching, group chat, meeting, names | Done |
-| 2. Real classes | Supabase, school email codes, making and joining a class, live chat, safety rules | Not started |
+| 2. Real classes | Supabase, school email codes, making and joining a class, live chat, buttons, groups, safety rules | Done, needs [your own Supabase project](#turn-on-real-classes) |
 | 3. The rest | Open groups, tags, teachers, helpers, emails, better similar wording, private messages | Not started |
 | 4. Ready to submit | Simulation script, accessibility pass, fixes from testing with friends | Not started |
 
 ## Set it up on a MacBook
 
-1. Install Node 24, from [nodejs.org](https://nodejs.org) or with Homebrew. Node 22.13 or newer also works.
+1. Install Node 24 from [nodejs.org](https://nodejs.org), or with these two Homebrew commands. The newest Node 22 also works.
 
    ```bash
    brew install node@24
+   ```
+
+   ```bash
+   brew link --force node@24
    ```
 
 2. Get the code and install the dependencies. npm prints some "peer dependency" warnings about ESLint plugins. They are harmless.
@@ -45,31 +49,101 @@ Milestone 1 of 4 is done: the whole path from "I'm lost" to names, in a demo cla
    npm run dev
    ```
 
-There is nothing else to set up. The demo needs no account, key or database.
+The demo works right away. It needs no account, key or database.
+
+## Turn on real classes
+
+Real classes need Supabase, which holds the accounts, the messages and the rules. Try it on your Mac first, or go straight to a hosted project.
+
+### On your Mac, without an account
+
+This needs [Docker Desktop](https://www.docker.com/products/docker-desktop/), up and running.
+
+1. Start Supabase. The first time, it downloads for a few minutes.
+
+   ```bash
+   npm run supabase
+   ```
+
+2. Copy `.env.example` to `.env.local`, and fill in the "Project URL" and the "Publishable" key that it printed. To see them again, run `npx supabase status`.
+
+   ```bash
+   cp .env.example .env.local
+   ```
+
+3. Run `npm run dev` again and choose "Make a class". Any made-up school address works, such as `sam@unc.edu`. Every email lands in a mailbox on your Mac, at <http://127.0.0.1:54324>, so that's where the codes are.
+
+To be two students at once, open the class link in a private window. `npx supabase stop` turns it all off again.
+
+### Online, for real students
+
+1. **Make a project** at [supabase.com](https://supabase.com/dashboard). The free plan is enough to start.
+
+2. **Connect an email service**, under [Authentication, SMTP settings](https://supabase.com/dashboard/project/_/auth/smtp). Do this before step 3. Supabase's own email service writes only to your project's team, twice an hour, and a new free project can't use Rowmate's email text with it. Two services that cost nothing:
+
+   | | Without a domain | With a domain of your own |
+   | --- | --- | --- |
+   | Service | A Gmail account made just for this | [Resend](https://resend.com) |
+   | Emails a day | 500 | 100 |
+   | Sender email | The Gmail address | Such as `no-reply@your-domain.com` |
+   | Host | `smtp.gmail.com` | `smtp.resend.com` |
+   | Port | `465` | `465` |
+   | Username | The Gmail address | `resend` |
+   | Password | An [app password](https://support.google.com/accounts/answer/185833) | An API key |
+
+   An app password opens the whole mailbox, so don't use your personal Gmail account. Ask someone at the school to try it before the first class, because some schools hold back mail from new senders.
+
+3. **Send the database, the functions and the settings** to your project. Sign in and pick the project once:
+
+   ```bash
+   npx supabase login
+   ```
+
+   ```bash
+   npx supabase link
+   ```
+
+   Then push. It shows the changes to the database and to the settings, and asks before each. Run this one again after every update that touches the `supabase` folder.
+
+   ```bash
+   npm run supabase:push
+   ```
+
+4. **Close public channels.** Under [Realtime, Settings](https://supabase.com/dashboard/project/_/realtime/settings), turn off "Allow public access to channels". Rowmate only uses private ones.
+
+5. **Connect the app.** Put the two values below in `.env.local` for your Mac, and in Vercel for everyone else.
+
+A free project pauses after a week without use. You can wake it up in the Supabase dashboard.
 
 ## Environment variables
 
-None yet. The demo uses no variables at all, and `.env.example` says so. The Supabase and email settings arrive with milestones 2 and 3, and their names will be listed there and here. `.env.local` is ignored by git.
+| Name | What it is | Example |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | The address of your Supabase project | `https://abcdefghijklmnop.supabase.co` |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | The project's publishable key | Starts with `sb_publishable_` |
+
+Both are in the Supabase dashboard, behind **Connect** at the top of your project. Without them the app still runs, with the demo only.
+
+Neither is a secret. They end up in the browser, and all they open is a set of functions that check who is asking. **Never put the secret key (`sb_secret_...`) or the `service_role` key anywhere in this app.** The two server functions get it from Supabase itself. Git ignores `.env.local`.
+
+The email settings for milestone 3 will be listed here too.
 
 ## Put it on Vercel
 
-1. In Vercel, choose **Add New > Project** and import this repo.
-2. Keep every setting as it is. Vercel finds Next.js by itself, and there are no variables to add.
-3. Choose **Deploy**.
-
-## Set up Supabase
-
-Not needed yet. The steps, the SQL migrations and the access rules come with milestone 2.
+1. In Vercel, choose **Add New > Project** and import this repo. Vercel finds Next.js by itself, so keep every setting.
+2. For real classes, add the two variables from above under **Environment Variables**. For the demo alone, skip this.
+3. Choose **Deploy**. If you add or change a variable later, deploy again, because the values are built into the pages.
 
 ## Tests
 
-| Command | What it does |
-| --- | --- |
-| `npm test` | Unit tests: matching, similar wording, message rules, meeting times, seats, color contrast, and the simulated class |
-| `npm run test:e2e` | Builds the app and plays the demo in a real browser at 390 px and 1366 px, with an accessibility scan |
-| `npm run typecheck` | TypeScript in strict mode |
-| `npm run lint` | ESLint, with no warnings allowed |
-| `npm run check` | Type check, lint, unit tests and production build in one go |
+| Command | What it does | Needs |
+| --- | --- | --- |
+| `npm test` | More than 500 tests: matching and the other rules, the demo class, the database, the server functions, and what reaches each student's browser | |
+| `npm run typecheck` | TypeScript in strict mode | |
+| `npm run lint` | ESLint, with no warnings allowed | |
+| `npm run check` | All of the above and a production build | |
+| `npm run test:e2e` | Plays the demo in a real browser at 390 px and 1366 px, with an accessibility scan | Chromium |
+| `npm run test:live` | Up to four students in one real class, each in their own browser, at both widths | Chromium, and `npm run supabase` first |
 
 The browser tests need Chromium once:
 
@@ -77,14 +151,17 @@ The browser tests need Chromium once:
 npx playwright install chromium
 ```
 
-The simulation (`npm run simulate`) comes with milestone 4.
+The database tests run the real migrations in a PostgreSQL that starts inside the test, so they need no Docker. Many of them attack the rules: an outsider reading a class, a member reading another group's chat, someone reading raw taps or votes, and someone trying to link a nickname to an account.
+
+GitHub runs the same steps as `npm run check` on every pull request. The simulation (`npm run simulate`) comes with milestone 4.
 
 ## How it is built
 
-- **Next.js, React, TypeScript and Tailwind CSS.** Every page is static. The font is served by the app, and the demo makes no request to any other site.
-- **One data interface.** Screens only talk to `ClassData` in `src/data/types.ts`. The demo implements it in the browser. Supabase will implement it for real classes, with the same screens.
+- **Next.js, React, TypeScript and Tailwind CSS.** Every page is static. The font is served by the app. The demo makes no request to any other site, a real class talks only to its Supabase project, and the browser enforces both.
+- **One data interface.** Screens only talk to `ClassData` in `src/data/types.ts`. The demo implements it in the browser, and Supabase implements it for real classes. Both use the same screens.
 - **Secrets have no field.** What a screen receives has no place for a count under three, for who agreed to show names, or for who is behind a nickname. So no screen can show them by mistake.
-- **Pure rules.** `src/core/` holds the matching function and the other rules. It uses no React, browser, clock or network, so the demo, the server and the simulation can all run the same code.
+- **Pure rules.** `src/core/` holds the matching function and the other rules. It uses no React, browser, clock or network, so the demo and the server run the same code.
+- **The database decides.** Every table is closed to every browser. The only way in is through functions that check who is asking, each time. [supabase/README.md](supabase/README.md) lists the functions, the tables and the reasons.
 
 ### File map
 
@@ -110,14 +187,33 @@ src/
       replies.ts         Picks an answer to what you write
       state.ts           The private state of the class
       demo-class-data.ts Timers and saving in the tab
+    live/                Real classes
+      live-class-data.ts Asks the database, and asks again when something changes
+      live-chat.ts       One chat: newest messages, older ones, and gaps
+      listen.ts          Live events
+      session.ts         Signing in with a code
+      supabase.ts        Calls a database function, and turns its answer into words
   components/
-    class/               Hall, seating chart, three buttons, sheets
-    chat/                Message list and message box
-    group/               Seats with names, meeting, showing names
+    account/             Signing in, making, joining and listing classes
+    class/               Hall, seating chart, three buttons, sheets, settings
+    chat/                Message list, message box, reporting and blocking
+    group/               Seats with names, meeting, showing names, leaving
     demo/                The "simulated classmates" bar and "Start over"
     ui/                  Button, dialog, icons, seat shape
-  app/                   Pages: home, demo, demo/group, privacy, errors
-tests/e2e/               The demo, played in a real browser
+  app/                   Pages: home, demo, make, join, class, group, settings, privacy
+supabase/
+  README.md              Every table, function, limit and rule on the server
+  migrations/            The database, in the order it is built
+  functions/             The two server functions: find groups, similar topics
+  templates/code.html    The email with the code
+  config.jsonc           Supabase settings, for your Mac and for the hosted project
+tests/
+  db/                    The database rules, and attacks on them
+  functions/             The server functions
+  class-data/            Real classes without a browser, on the real database code
+  e2e/                   The demo, played in a real browser
+  live/                  Real classes, with several students in real browsers
+.github/workflows/       Runs the checks on every pull request
 ```
 
 ## Examples
@@ -169,6 +265,16 @@ The topics so far are "osmosis", "mitosis vs meiosis" and "the krebs cycle".
 | krebs | the krebs cycle |
 | exam dates | nothing |
 
+### School emails
+
+A class is open to `unc.edu`.
+
+| Address | Answer |
+| --- | --- |
+| `sam@unc.edu`, `sam@live.unc.edu` | A code is on its way |
+| `sam@notunc.edu` | This class is for unc.edu addresses, and yours is at notunc.edu. |
+| `sam@gmail.com` | Use your school email. An address at gmail.com can't make or join a class. |
+
 ### A meeting
 
 A group shares Tuesday evening. Asked on Wednesday, December 23, 2026 at 5:00 pm, Rowmate suggests "Tuesday, December 29 at 6:00 pm" and "Library, first floor".
@@ -183,7 +289,7 @@ These fill gaps in the plan. Each is the simplest choice that fits.
 - Posting the very same words as a classmate is not allowed. The app asks the student to tap the classmate's instead, so nothing is merged or doubled on its own.
 - Topics are tidied: "I don't get how X works?" becomes "how X works".
 - "I get this" lists topics that three or more people are lost on. Others are found by typing.
-- A student can be in one group per topic at a time.
+- The whole class can read a topic, so it can be reported like a message. Three reports take it down.
 
 **The lecture hall**
 
@@ -191,17 +297,37 @@ These fill gaps in the plan. Each is the simplest choice that fits.
 - Up to 160 seats are drawn one per person. A bigger class shows a sample, with the real count in words.
 - On a short screen the blue half makes room for the chat while you write.
 
+**Making and joining a class**
+
+- A school email is any address that isn't from a public provider such as Gmail. There is no complete list of schools to check against.
+- The emailed code has eight digits and works for ten minutes.
+- One mailbox is one person. `sam+2@unc.edu` can't join a class that `sam@unc.edu` is in.
+- Endings that many schools share, such as `ac.uk`, are refused. A class needs the school's own part, such as `gla.ac.uk`.
+- Everyone in a class can share its link. Only the owner can replace it.
+- A student can make five classes a day. A class can have ten email endings and ten meeting places.
+
 **Groups and meetings**
 
+- Rowmate waits two minutes for someone who gets the topic. After that, it forms the group without one and says so.
+- Everyone who is asked has 12 hours to answer. The group opens at three yeses. A fourth person can still join until the 12 hours are up or names are shown.
+- Groups are found while someone in the class has the app open.
+- A student can be in one group per topic at a time, and can leave a group. If someone leaves before names are shown, everyone is asked about names again. Otherwise the group could tell who hadn't agreed.
 - "Daytime" and "evening" become real hours: 12:30 or 3:00 pm, and 6:00 or 7:30 pm. A meeting is at least two hours away.
-- "Ask for another" goes through the other shared times, then a later hour, then the next place.
+- "Ask for another" goes through the other shared times, then a later hour, then the next place. Two hours after a meeting, the group can find a new time.
 - You type your real name when you agree to show it, and can take that back until names appear.
+
+**Safety**
+
+- A block hides the name you blocked and keeps the person behind it out of your groups. It doesn't hide their messages under another name, because that would tell you who it is.
+- A small group has only two or three other people, so a message there is hidden once all of them have reported it.
+- Whoever looks after a class can read a message from a small group only after someone in that group reported it.
+- A mute and a pause stop all writing, group chats and new topics included. A pause lasts up to eight hours.
+- While class chat is off, its old messages are hidden too. They come back with it.
 
 **The demo**
 
-- It always waits for someone who can help. Real classes also form groups without one, and say so.
+- It always waits for someone who can help. Real classes also form groups without one.
 - It is kept in the tab's own storage. A reload keeps it, and closing the tab clears it.
-- The blocked word list is short. The full list will be on the server in milestone 2.
 
 **Tools**
 
@@ -210,12 +336,16 @@ These fill gaps in the plan. Each is the simplest choice that fits.
 
 ## Known limits
 
-- Real classes don't exist yet. Everything today is the simulated class.
+- Rowmate hasn't been on Vercel or on a hosted Supabase project yet. Real classes were tested with the copy of Supabase that runs on a computer.
+- A nickname is not perfect anonymity. The server can link it to a school email, and the app's privacy page says so.
+- A student with two different school mailboxes can join a class twice.
+- There's no button yet to leave a class, or to delete a class or an account. Whoever runs the Supabase project can do both, as described [at the end of the server page](supabase/README.md#changing-it).
+- Supabase's free plan carries 200 people at once, and 100 live updates a second. One message to 100 open apps is 100 updates. When a big class goes over that, the app checks for news every ten seconds until live updates return.
 - The simulated classmates answer by spotting words. They are not an AI and can miss the point.
 - Similar wording compares words, so it misses topics that mean the same but share no words. Milestone 3 adds a language model for that, in English only.
+- The blocked word list is short and in English.
 - Meeting times don't know about holidays or exams.
 - It has been tested in Chromium at phone and laptop sizes, but not yet on a real iPhone or in Safari or Firefox.
-- A nickname is not perfect anonymity. In real classes the server will be able to link it to a school email. The privacy page says so.
 
 ## Credits
 
