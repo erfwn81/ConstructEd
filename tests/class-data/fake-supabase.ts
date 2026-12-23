@@ -101,6 +101,8 @@ export class FakeBrowser {
   #isOffline = false;
   /** Requests get through while live events don't, as on some school networks. */
   #hasLiveEvents = true;
+  /** Answers wait for this before they arrive. */
+  #road: Promise<void> = Promise.resolve();
 
   constructor(project: FakeSupabase, student: Student) {
     this.project = project;
@@ -136,6 +138,13 @@ export class FakeBrowser {
   goOnline(): void {
     this.#isOffline = false;
     for (const channel of this.#channels) channel.tell("SUBSCRIBED");
+  }
+
+  /** Keeps answers on their way until the returned function is called. */
+  holdAnswers(): () => void {
+    let arrive = () => {};
+    this.#road = new Promise((resolve) => (arrive = resolve));
+    return arrive;
   }
 
   loseLiveEvents(): void {
@@ -179,6 +188,7 @@ export class FakeBrowser {
     if (this.#isOffline) return { data: null, error: { code: "", message: "TypeError: Failed to fetch" }, status: 0 };
     try {
       const data = await this.project.db.call(this.student, name, args);
+      await this.#road;
       this.received.push(data);
       await this.project.passOnEvents();
       return { data, error: null, status: 200 };
