@@ -158,14 +158,17 @@ create table rowmate.messages (
   class_id uuid not null references rowmate.classes on delete cascade,
   -- null in the class chat.
   group_id uuid references rowmate.groups on delete cascade,
+  -- The chat it is in, as one value: the group, or else the class. One index
+  -- then finds the latest messages of any chat.
+  chat_id uuid not null generated always as (coalesce(group_id, class_id)) stored,
   identity_id uuid not null references rowmate.identities on delete cascade,
   body text not null,
   -- hidden: three reports, waiting for a review. removed: the text is gone.
   state text not null default 'shown' check (state in ('shown', 'hidden', 'removed')),
   sent_at timestamptz not null default now()
 );
-create index class_chat on rowmate.messages (class_id, seq desc) where group_id is null;
-create index group_chat on rowmate.messages (group_id, seq desc) where group_id is not null;
+create index on rowmate.messages (chat_id, seq desc);
+create index on rowmate.messages (group_id) where group_id is not null;
 create index on rowmate.messages (identity_id);
 
 -- A block names an identity but applies to the person behind it.
