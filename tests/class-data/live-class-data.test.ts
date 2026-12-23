@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { LiveClassData } from "../../src/data/live/live-class-data.ts";
 import type { ClassSnapshot, StudyGroup } from "../../src/data/types.ts";
 import { TestClass, type Student } from "../db/database.ts";
 import { FakeBrowser, FakeSupabase } from "./fake-supabase.ts";
@@ -249,6 +250,36 @@ describe("a connection that comes and goes", () => {
     student.goOnline();
     await eventually(() => expect(student.see.isOnline).toBe(true));
     await eventually(() => expect(texts(student.see)).toEqual(["before", "meanwhile"]));
+  });
+
+  it("isn't fooled by an answer that was on its way when the connection dropped", async () => {
+    const { browsers } = await openClass(1);
+    const [, student] = browsers as [FakeBrowser, FakeBrowser];
+    const arrive = student.holdAnswers();
+    const sent = student.data.sendMessage("Right before the tunnel");
+    student.goOffline();
+    window.dispatchEvent(new Event("offline"));
+    const seen = new Set([student.see.isOnline]);
+    student.data.subscribe(() => seen.add(student.see.isOnline));
+    arrive();
+    expect(await sent).toEqual(OK);
+    expect([...seen]).toEqual([false]);
+
+    student.goOnline();
+    window.dispatchEvent(new Event("online"));
+    await eventually(() => expect(student.see).toMatchObject({ isOnline: true, messages: [{ text: "Right before the tunnel" }] }));
+  });
+
+  it("says so when the connection dropped while the class was opening", async () => {
+    const course = await TestClass.make(project.db, 1);
+    const [student] = course.students as [Student];
+    const browser = new FakeBrowser(project, student);
+    open.push(browser);
+    browser.data = await LiveClassData.open(browser.client, course.id, student.userId);
+    browser.goOffline();
+    vi.stubGlobal("navigator", { onLine: false });
+    browser.disconnect = browser.data.connect();
+    expect(browser.see.isOnline).toBe(false);
   });
 
   it("asks every ten seconds while live events can't get through", async () => {

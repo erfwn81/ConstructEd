@@ -58,6 +58,8 @@ export class LiveClassData implements ClassData {
   #answer!: ClassAnswer;
   #snapshot!: ClassSnapshot;
   #isOnline = true;
+  /** Goes up each time the browser says that its connection dropped or came back. */
+  #connection = 0;
 
   /** Channels that are open right now. */
   readonly #joined = new Set<string>();
@@ -116,11 +118,19 @@ export class LiveClassData implements ClassData {
     const onVisible = () => {
       if (!document.hidden) void this.#refresh();
     };
-    const onOnline = () => void this.#refresh();
-    const onOffline = () => this.#setOnline(false);
+    const onOnline = () => {
+      this.#connection += 1;
+      void this.#refresh();
+    };
+    const onOffline = () => {
+      this.#connection += 1;
+      this.#setOnline(false);
+    };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
+    // It may have dropped before anyone was listening.
+    if (navigator.onLine === false) onOffline();
     this.#planRefresh();
 
     return () => {
@@ -195,13 +205,16 @@ export class LiveClassData implements ClassData {
   }
 
   async #ask<T>(name: string, args: Record<string, unknown> = {}, aboutClass = true): Promise<T> {
+    const connection = this.#connection;
+    let gotAnswer = true;
     try {
-      const answer = await ask<T>(this.#client, name, aboutClass ? { p_class_id: this.#classId, ...args } : args);
-      this.#setOnline(true);
-      return answer;
+      return await ask<T>(this.#client, name, aboutClass ? { p_class_id: this.#classId, ...args } : args);
     } catch (error) {
-      this.#setOnline(!(error instanceof NoAnswer));
+      gotAnswer = !(error instanceof NoAnswer);
       throw error;
+    } finally {
+      // An answer that was on its way when the connection changed says nothing about it now.
+      if (connection === this.#connection) this.#setOnline(gotAnswer);
     }
   }
 
