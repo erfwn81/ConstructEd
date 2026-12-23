@@ -1,0 +1,125 @@
+import { expect, test as base, type BrowserContextOptions, type Page } from "@playwright/test";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+
+const { API_URL, PUBLISHABLE_KEY, MAILPIT_URL } = JSON.parse(process.env.LOCAL_SUPABASE!) as Record<string, string>;
+
+/** A student with a browser of their own. */
+export interface Student {
+  page: Page;
+  email: string;
+}
+
+export const test = base.extend<{ newStudent: (email?: string) => Promise<Student> }>({
+  /** Opens a browser for one more student. Any browser error fails the test. */
+  newStudent: async ({ browser, contextOptions, viewport, hasTouch, baseURL }, provide) => {
+    const problems: string[] = [];
+    const options: BrowserContextOptions = { ...contextOptions, viewport, hasTouch, baseURL };
+    await provide(async (email = newEmail()) => {
+      const page = await (await browser.newContext(options)).newPage();
+      page.on("pageerror", (error) => problems.push(error.message));
+      page.on("console", (message) => {
+        // Browsers log every refused or dropped request by themselves. The tests look at what the app says about it.
+        if (message.type() === "error" && !message.text().startsWith("Failed to load resource")) {
+          problems.push(message.text());
+        }
+      });
+      return { page, email };
+    });
+    expect(problems).toEqual([]);
+  },
+});
+
+export { expect };
+
+let people = 0;
+export function newEmail(host = "unc.edu"): string {
+  people += 1;
+  return `student-${Date.now().toString(36)}-${process.pid}-${people}@${host}`;
+}
+
+/** The code that Supabase mailed, from the local mailbox that catches everything. */
+export async function readCode(email: string, after: number): Promise<string> {
+  let code = "";
+  await expect(async () => {
+    const answer = await fetch(`${MAILPIT_URL}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`);
+    const { messages } = (await answer.json()) as { messages: { Subject: string; Created: string }[] };
+    code = messages.find(({ Created }) => Date.parse(Created) >= after)?.Subject.match(/\d{6}/)?.[0] ?? "";
+    expect(code, `a code for ${email}`).not.toBe("");
+  }).toPass();
+  return code;
+}
+
+export async function signIn({ page, email }: Student): Promise<void> {
+  // The mailbox rounds down to whole seconds.
+  const after = Date.now() - 1000;
+  await page.getByLabel("School email").fill(email);
+  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.getByLabel("6-digit code").fill(await readCode(email, after));
+  await page.getByRole("button", { name: "Confirm" }).click();
+}
+
+/** Makes a class in the browser and returns its link. */
+export async function makeClass(owner: Student, name: string): Promise<string> {
+  const { page } = owner;
+  await page.goto("/classes/new");
+  await signIn(owner);
+  await page.getByLabel("Class name").fill(name);
+  await page.getByRole("button", { name: "Make the class" }).click();
+  await expect(page.getByText("You're the first one here.")).toBeVisible();
+  await page.getByRole("button", { name: "Share the link" }).click();
+  const link = await page.getByRole("textbox", { name: "Class link" }).inputValue();
+  await page.getByRole("button", { name: "Close" }).click();
+  return link;
+}
+
+/** Joins with the nickname that is offered, and returns it. */
+export async function joinClass(student: Student, link: string): Promise<string> {
+  const { page } = student;
+  await page.goto(link);
+  await signIn(student);
+  await expect(page.getByRole("radio", { name: /A nickname/ })).toBeChecked();
+  await expect(page.getByText("Finding a nickname")).toBeHidden();
+  await page.getByRole("button", { name: "Join the class" }).click();
+  const box = page.getByRole("textbox", { name: /^Write as/ });
+  await expect(box).toBeVisible();
+  return (await box.getAttribute("placeholder"))!.replace("Write as ", "");
+}
+
+/** A classmate without a browser, who uses the same functions as the app. */
+export class Classmate {
+  readonly #client: SupabaseClient;
+  readonly classId: string;
+  private constructor(client: SupabaseClient, classId: string) {
+    this.#client = client;
+    this.classId = classId;
+  }
+
+  static async join(link: string): Promise<Classmate> {
+    const client = createClient(API_URL!, PUBLISHABLE_KEY!, { auth: { persistSession: false } });
+    const email = newEmail();
+    const after = Date.now() - 1000;
+    const sent = await client.auth.signInWithOtp({ email });
+    if (sent.error) throw sent.error;
+    const signedIn = await client.auth.verifyOtp({ email, token: await readCode(email, after), type: "email" });
+    if (signedIn.error) throw signedIn.error;
+    const code = new URL(link).searchParams.get("class");
+    const { data: name } = await client.rpc("suggest_nickname", { p_link: code });
+    const joined = await client.rpc("join_class", { p_link: code, p_kind: "nickname", p_shown_name: name });
+    if (joined.error) throw joined.error;
+    return new Classmate(client, joined.data as string);
+  }
+
+  async call<T = unknown>(name: string, args: Record<string, unknown>): Promise<T> {
+    const { data, error } = await this.#client.rpc(name, args);
+    if (error) throw error;
+    return data as T;
+  }
+
+  say(text: string): Promise<{ id: string }> {
+    return this.call("send_message", { p_class_id: this.classId, p_text: text, p_group_id: null });
+  }
+
+  async getLost(text: string): Promise<void> {
+    await this.call("tap", { p_class_id: this.classId, p_kind: "lost", p_topic_id: null, p_new_topic: text });
+  }
+}
