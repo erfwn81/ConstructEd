@@ -19,7 +19,7 @@ end
 $$;
 
 -- Before signing in: the name of the class behind a link.
-grant execute on function public.look_up_class(text) to anon, authenticated;
+grant execute on function public.look_up_class(text), public.check_address(text, text) to anon, authenticated;
 
 -- Signed in with a school email. Each one checks who is asking.
 grant execute on function

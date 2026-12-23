@@ -74,6 +74,15 @@ begin
 end
 $$;
 
+-- Whether the caller blocked the name on a message.
+create function rowmate.is_blocked(p_message rowmate.messages, p_me_id uuid) returns boolean
+language sql stable set search_path = ''
+as $$
+  select exists (
+    select from rowmate.blocks where blocker_id = p_me_id and identity_id = (p_message).identity_id
+  )
+$$;
+
 -- The newest messages, or the ones just before or after a message.
 create function public.get_messages(
   p_class_id uuid, p_group_id uuid default null,
@@ -89,6 +98,11 @@ declare
   v_found rowmate.messages[];
   v_more boolean;
 begin
+  -- Turned off means nobody reads it either. The messages are kept and come
+  -- back when the chat does.
+  if p_group_id is null and not (select chat_on from rowmate.classes where id = p_class_id) then
+    return jsonb_build_object('hasMore', false, 'messages', '[]'::jsonb);
+  end if;
   select seq into v_before from rowmate.messages
   where id = p_before and class_id = p_class_id and group_id is not distinct from p_group_id;
   select seq into v_after from rowmate.messages
@@ -98,6 +112,7 @@ begin
     v_found := array(
       select m from rowmate.messages as m
       where m.class_id = p_class_id and m.group_id is not distinct from p_group_id and m.seq > v_after
+        and not rowmate.is_blocked(m, v_me.id)
       order by m.seq limit v_limit + 1
     );
   else
@@ -105,6 +120,7 @@ begin
       select m from rowmate.messages as m
       where m.class_id = p_class_id and m.group_id is not distinct from p_group_id
         and (v_before is null or m.seq < v_before)
+        and not rowmate.is_blocked(m, v_me.id)
       order by m.seq desc limit v_limit + 1
     );
   end if;
@@ -116,11 +132,6 @@ begin
     'messages', coalesce((
       select jsonb_agg(rowmate.message_json(one, v_me.id) order by one.seq)
       from unnest(v_found[1:v_limit]) as one
-      -- Messages under a name that the caller blocked.
-      where not exists (
-        select from rowmate.blocks as b
-        where b.blocker_id = v_me.id and b.identity_id = one.identity_id
-      )
     ), '[]')
   );
 end
@@ -190,7 +201,8 @@ begin
   if (p_message).group_id is null then
     perform rowmate.tell_class((p_message).class_id, 'message', (p_message).id);
   else
-    perform rowmate.tell_group((p_message).group_id, 'group');
+    perform rowmate.tell_person(account_id, 'message', (p_message).id)
+    from rowmate.group_members where group_id = (p_message).group_id and answer = 'yes';
   end if;
 end
 $$;

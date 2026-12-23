@@ -64,6 +64,8 @@ describe("a topic that breaks the rules", () => {
     await report(readers[0]!, topicId);
     await report(readers[1]!, topicId);
     expect((await course.see(a)).topics).toHaveLength(1);
+    // Whoever reported it doesn't have to look at it any longer.
+    expect((await course.see(readers[1]!)).topics).toEqual([]);
     await db.takeEvents();
     await report(readers[2]!, topicId);
     expect(await course.see(a)).toMatchObject({ topics: [], taps: { lost: null } });
