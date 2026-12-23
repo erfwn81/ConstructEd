@@ -28,3 +28,12 @@ next-env.d.ts
 .vscode
 npm-debug.log*
 *.pem
+*.pem
+*.key
+
+# files that belong to one computer
+.DS_Store
+.idea/
+.vscode/
+*.log
+.claude/settings.local.json
