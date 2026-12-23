@@ -1,10 +1,12 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useState } from "react";
 import { LONGEST_TOPIC } from "@/core/message-rules.ts";
-import { useAction, useClassData, useClassSnapshot } from "@/data/class-data-context.tsx";
+import { useClassData, useClassSnapshot } from "@/data/class-data-context.tsx";
+import { useAction } from "@/data/use-action.ts";
 import { Button } from "../ui/button.tsx";
 import { Problem, Sheet } from "../ui/sheet.tsx";
+import { TextField } from "../ui/text-field.tsx";
 import { TopicList, useSimilarTopics } from "./topic-finder.tsx";
 
 /** "I get this": pick something people are lost on right now. */
@@ -14,7 +16,6 @@ export function GetsSheet({ onClose, onPicked }: { onClose: () => void; onPicked
   const [text, setText] = useState("");
   const similar = useSimilarTopics(text);
   const { busy, problem, run, clearProblem } = useAction();
-  const inputId = useId();
   const isTyping = text.trim() !== "";
   const offered = isTyping ? similar : topics;
 
@@ -37,12 +38,8 @@ export function GetsSheet({ onClose, onPicked }: { onClose: () => void; onPicked
         </div>
       )}
       <Problem>{problem}</Problem>
-      <label htmlFor={inputId} className="mb-1.5 block font-bold">
-        Look for a topic, or pick one below
-      </label>
-      <input
-        id={inputId}
-        type="text"
+      <TextField
+        label="Look for a topic, or pick one below"
         autoComplete="off"
         autoCapitalize="none"
         maxLength={LONGEST_TOPIC}
@@ -51,7 +48,7 @@ export function GetsSheet({ onClose, onPicked }: { onClose: () => void; onPicked
           setText(event.target.value);
           clearProblem();
         }}
-        className="mb-4 h-12 w-full rounded-full border-2 border-seat bg-white px-5 text-ink"
+        className="mb-4"
       />
       <div aria-live="polite">
         {offered.length > 0 ? (

@@ -38,6 +38,12 @@ export const CheckIcon = ({ size }: { size?: number }) => (
   </Icon>
 );
 
+export const MoreIcon = () => (
+  <Icon>
+    <path d="M4 10h.01M10 10h.01M16 10h.01" strokeWidth={3.5} />
+  </Icon>
+);
+
 export const DownIcon = () => (
   <Icon size={16}>
     <path d="M10 4v12M5 11l5 5 5-5" />

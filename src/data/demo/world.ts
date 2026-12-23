@@ -1,14 +1,14 @@
 import { findNameProblem, findTextProblem, LONGEST_MESSAGE, LONGEST_TOPIC, TEXT_PROBLEM_WORDS, tidyTopic, waitBeforeSending } from "@/core/message-rules.ts";
 import { DAY_NAMES, FREE_TIMES, splitFreeTime, type FreeTime } from "@/core/free-times.ts";
 import { matchGroups, SMALLEST_GROUP } from "@/core/matching.ts";
-import { suggestMeeting, wallClock } from "@/core/meeting.ts";
+import { meetingIsOver, suggestMeeting, wallClock } from "@/core/meeting.ts";
 import { shownCount } from "@/core/counts.ts";
 import { createRandom, pickOne, randomInt, shuffle, type Random } from "@/core/random.ts";
 import { findSimilar } from "@/core/similar.ts";
 import type { ClassSnapshot, Outcome, TapKind, TopicSuggestion } from "../types.ts";
 import { AFTER_MEETING_SET, AFTER_NAMES, AFTER_NEW_TIME, ANY_TOPIC, CHATTER, GROUP_HELLOS, MEETING_PLACES, TOPICS } from "./content.ts";
 import { chooseClassReply, chooseGroupReply } from "./replies.ts";
-import { activeTaps, buildSnapshot, countLost, meetingId } from "./snapshot.ts";
+import { activeTaps, buildSnapshot, countLost, meetingId, topicsFor } from "./snapshot.ts";
 import { makeId, ME, MESSAGES_PER_PAGE, type DemoEvent, type DemoGroup, type DemoState } from "./state.ts";
 
 const OK: Outcome = { ok: true };
@@ -80,11 +80,32 @@ export class DemoWorld {
     return OK;
   }
 
+  reportMessage(messageId: string): Outcome {
+    const message = [...this.state.messages, ...this.state.groups.flatMap((group) => group.messages)].find(
+      ({ id }) => id === messageId,
+    );
+    if (message?.person === ME) return refuse("That's your own message.");
+    return this.#report(messageId);
+  }
+
+  blockPerson(identityId: string): Outcome {
+    const { state } = this;
+    if (state.people[ME]!.id === identityId) return refuse("That's you.");
+    if (!state.people.some((person) => person.id === identityId)) return refuse("That person isn't in this class.");
+    state.blocked = [...new Set([...state.blocked, identityId])];
+    return OK;
+  }
+
+  unblockPerson(identityId: string): Outcome {
+    this.state.blocked = this.state.blocked.filter((id) => id !== identityId);
+    return OK;
+  }
+
   // --- The three buttons ---------------------------------------------------
 
   findSimilarTopics(text: string, now: number): TopicSuggestion[] {
     const taps = activeTaps(this.state, now);
-    return findSimilar(text, this.state.topics).map(({ id, label }) => ({
+    return findSimilar(text, topicsFor(this.state)).map(({ id, label }) => ({
       id,
       label,
       lost: shownCount(countLost(taps, id)),
@@ -125,6 +146,10 @@ export class DemoWorld {
     return OK;
   }
 
+  reportTopic(topicId: string): Outcome {
+    return this.#report(topicId);
+  }
+
   saveFreeTimes(times: readonly FreeTime[], now: number): Outcome {
     const chosen = FREE_TIMES.filter((time) => times.includes(time));
     if (chosen.length === 0) return refuse("Pick at least one time, so we can find people who are free too.");
@@ -157,6 +182,16 @@ export class DemoWorld {
     return OK;
   }
 
+  leaveGroup(groupId: string): Outcome {
+    const group = this.#openGroup(groupId);
+    if (!group) return refuse("That can wait until the group is together.");
+    const { state } = this;
+    group.status = "closed";
+    state.turnedDown.push(group.members.map((member) => state.people[member]!.id));
+    state.queue = state.queue.filter(({ event }) => !("groupId" in event && event.groupId === groupId));
+    return OK;
+  }
+
   sendGroupMessage(groupId: string, text: string, now: number): Outcome {
     const group = this.#openGroup(groupId);
     if (!group) return refuse("This chat opens when everyone has answered.");
@@ -179,9 +214,12 @@ export class DemoWorld {
 
   answerMeeting(groupId: string, id: string, answer: "yes" | "another", now: number): Outcome {
     const group = this.#openGroup(groupId);
-    if (!group?.meeting || group.meeting.isSet || meetingId(group) !== id) {
+    const isOver =
+      group?.meeting && meetingIsOver(group.meeting.option, group.meeting.isSet, wallClock(now));
+    if (!group?.meeting || (group.meeting.isSet && !isOver) || meetingId(group) !== id) {
       return refuse("The meeting changed while you were answering. Look again.");
     }
+    if (answer === "yes" && isOver) return refuse("That time has passed. Ask for another.");
     if (answer === "yes") {
       this.#sayYesToMeeting(group, ME, now);
       return OK;
@@ -346,7 +384,7 @@ export class DemoWorld {
       // When the visitor offers to help, the other helpers step back.
       helpers: topicTaps("gets").filter((tap) => tap.topicId !== iHelpOn || tap.personId === me),
       firstDay: byKind("first-day").map((tap) => state.people[tap.person]!.id),
-      blocks: [],
+      blocks: state.blocked.map((id) => [me, id]),
       turnedDown: state.turnedDown,
       // A helper is always a moment away in this class, so hold out for one.
       waitForHelper: state.topics.map((topic) => topic.id),
@@ -463,6 +501,11 @@ export class DemoWorld {
     return createRandom(`${this.state.seed} ${this.state.draws}`)();
   };
 
+  #report(id: string): Outcome {
+    this.state.reported = [...new Set([...this.state.reported, id])];
+    return OK;
+  }
+
   #plan(at: number, event: DemoEvent): void {
     const order = 1 + Math.max(0, ...this.state.queue.map((scheduled) => scheduled.order));
     this.state.queue.push({ at, order, event });
@@ -526,7 +569,7 @@ export class DemoWorld {
     this.state.taps = this.state.taps.filter((tap) => !people.includes(tap.person) || tap.topicId !== topicId);
   }
 
-  /** Classmates with nothing going on: no tap, no plan to tap, not in a group with the visitor. */
+  /** Classmates with nothing going on: no tap, no plan to tap, not blocked or in a group with the visitor. */
   #idlePeople(): number[] {
     const { state } = this;
     const busy = new Set([
@@ -536,6 +579,8 @@ export class DemoWorld {
       ...state.groups.filter((group) => group.status !== "closed").flatMap((group) => group.members),
       ...state.queue.flatMap(({ event }) => (event.kind === "tap" ? [event.person] : [])),
     ]);
-    return state.people.map((_, person) => person).filter((person) => !busy.has(person));
+    return state.people.flatMap(({ id }, person) =>
+      busy.has(person) || state.blocked.includes(id) ? [] : [person],
+    );
   }
 }

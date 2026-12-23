@@ -1,4 +1,5 @@
 import { shownCount, tapIsActive } from "@/core/counts.ts";
+import { meetingIsOver, wallClock } from "@/core/meeting.ts";
 import type { ChatMessage, ClassSnapshot, GroupSeat, Identity, LitTopic, StudyGroup } from "../types.ts";
 import { COURSE } from "./content.ts";
 import { ME, type DemoGroup, type DemoMessage, type DemoPerson, type DemoState, type DemoTap } from "./state.ts";
@@ -29,7 +30,7 @@ export function buildSnapshot(state: DemoState, now: number): ClassSnapshot {
     topics: litTopics(state, taps),
     firstDay: shownCount(taps.filter((tap) => tap.kind === "first-day").length),
     taps: { lost: topicTap("lost"), gets: topicTap("gets"), firstDay: mine("first-day") !== undefined },
-    messages: state.messages.slice(state.olderMessages).map((message) => toChatMessage(state, message)),
+    messages: toChat(state, state.messages.slice(state.olderMessages)),
     hasOlderMessages: state.olderMessages > 0,
     suggestion: suggested
       ? {
@@ -46,16 +47,26 @@ export function buildSnapshot(state: DemoState, now: number): ClassSnapshot {
         status: group.status === "open" ? "open" : "gathering",
         seats: seatsOf(state, group),
         sharedTimes: group.sharedTimes,
-        messages: group.messages.map((message) => toChatMessage(state, message)),
+        messages: toChat(state, group.messages),
+        hasOlderMessages: false,
         meeting: group.meeting && {
           id: meetingId(group),
           option: group.meeting.option,
           isSet: group.meeting.isSet,
+          isOver: meetingIsOver(group.meeting.option, group.meeting.isSet, wallClock(now)),
           iSaidYes: group.meeting.yes.includes(ME),
         },
         names: { shown: group.namesShown, iAgreed: group.nameVotes.includes(ME) },
       }),
     ),
+    blocked: state.blocked.map((id) => identityOf(state.people.find((person) => person.id === id)!)),
+    // Nobody looks after the demo class, and nobody else can join it.
+    chatIsOn: true,
+    pausedUntil: null,
+    iAmMuted: false,
+    shareLink: null,
+    reportsToReview: null,
+    isOnline: true,
   };
 }
 
@@ -72,12 +83,17 @@ export function countLost(taps: readonly DemoTap[], topicId: string): number {
 }
 
 function litTopics(state: DemoState, taps: readonly DemoTap[]): LitTopic[] {
-  return state.topics
+  return topicsFor(state)
     .flatMap(({ id, label }) => {
       const lost = shownCount(countLost(taps, id));
       return lost === null ? [] : [{ id, label, lost }];
     })
     .sort((a, b) => b.lost - a.lost || (a.label < b.label ? -1 : 1));
+}
+
+/** Topics without the ones the visitor reported. */
+export function topicsFor(state: DemoState) {
+  return state.topics.filter((topic) => !state.reported.includes(topic.id));
 }
 
 function identityOf(person: DemoPerson): Identity {
@@ -86,14 +102,21 @@ function identityOf(person: DemoPerson): Identity {
     : { id: person.id, name: person.nickname, kind: "nickname" };
 }
 
-function toChatMessage(state: DemoState, message: DemoMessage): ChatMessage {
-  return {
-    id: message.id,
-    author: identityOf(state.people[message.person]!),
-    mine: message.person === ME,
-    text: message.text,
-    sentAt: message.sentAt,
-  };
+/** Messages the way the visitor sees them: none from people they blocked. */
+function toChat(state: DemoState, messages: readonly DemoMessage[]): ChatMessage[] {
+  return messages.flatMap((message) => {
+    const author = identityOf(state.people[message.person]!);
+    if (state.blocked.includes(author.id)) return [];
+    const isReported = state.reported.includes(message.id);
+    return {
+      id: message.id,
+      author,
+      mine: message.person === ME,
+      state: isReported ? "reported" : "shown",
+      text: isReported ? "" : message.text,
+      sentAt: message.sentAt,
+    };
+  });
 }
 
 function seatsOf(state: DemoState, group: DemoGroup): GroupSeat[] {

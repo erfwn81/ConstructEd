@@ -84,6 +84,13 @@ export function wallClock(at: number, timeZone?: string): WallClock {
   };
 }
 
+/** A question is over as soon as its time has passed, a meeting that was set two hours later. */
+export function meetingIsOver(option: MeetingOption, isSet: boolean, now: WallClock): boolean {
+  const startsAt = Date.parse(`${option.date}T${option.time}:00Z`);
+  const clock = Date.parse(`${now.date}T00:00:00Z`) + now.minutes * 60_000;
+  return startsAt + (isSet ? 2 * 60 * 60_000 : 0) < clock;
+}
+
 /** "Tuesday, December 29 at 6:00 pm" */
 export function meetingTimeText(option: Pick<MeetingOption, "date" | "time">): string {
   const day = new Intl.DateTimeFormat("en-US", {

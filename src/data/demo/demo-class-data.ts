@@ -38,13 +38,20 @@ export class DemoClassData implements ClassData {
 
   sendMessage = (text: string) => this.#act((now) => this.#world.sendMessage(text, now));
   loadOlderMessages = () => this.#act(() => this.#world.loadOlderMessages());
+  reportMessage = (messageId: string) => this.#act(() => this.#world.reportMessage(messageId));
+  blockPerson = (identityId: string) => this.#act(() => this.#world.blockPerson(identityId));
+  unblockPerson = (identityId: string) => this.#act(() => this.#world.unblockPerson(identityId));
   tapLost = (on: { topicId: string } | { text: string }) => this.#act((now) => this.#world.tapLost(on, now));
   tapGetsIt = (topicId: string) => this.#act((now) => this.#world.tapGetsIt(topicId, now));
   tapFirstDay = () => this.#act((now) => this.#world.tapFirstDay(now));
   clearTap = (kind: TapKind) => this.#act(() => this.#world.clearTap(kind));
+  reportTopic = (topicId: string) => this.#act(() => this.#world.reportTopic(topicId));
   saveFreeTimes = (times: readonly FreeTime[]) => this.#act((now) => this.#world.saveFreeTimes(times, now));
   answerSuggestion = (groupId: string, accept: boolean) =>
     this.#act((now) => this.#world.answerSuggestion(groupId, accept, now));
+  leaveGroup = (groupId: string) => this.#act(() => this.#world.leaveGroup(groupId));
+  /** Every chat of the demo is already in this tab. */
+  openGroupChat = (): void => {};
   sendGroupMessage = (groupId: string, text: string) =>
     this.#act((now) => this.#world.sendGroupMessage(groupId, text, now));
   answerMeeting = (groupId: string, meetingId: string, answer: "yes" | "another") =>

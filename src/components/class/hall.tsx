@@ -1,12 +1,15 @@
 "use client";
 
 import { useState } from "react";
+import { SMALLEST_SHOWN_COUNT } from "@/core/counts.ts";
 import { listFreeTimes } from "@/core/free-times.ts";
-import { useAction, useClassData, useClassLinks, useClassSnapshot } from "@/data/class-data-context.tsx";
+import { useClassData, useClassLinks, useClassSnapshot } from "@/data/class-data-context.tsx";
 import type { ClassSnapshot, GroupSuggestion, LitTopic, TapKind } from "@/data/types.ts";
+import { useAction } from "@/data/use-action.ts";
 import { GroupSeats } from "../group/group-seats.tsx";
 import { Button, ButtonLink } from "../ui/button.tsx";
 import { SeatingChart } from "./seating-chart.tsx";
+import { ShareButton } from "./share-link.tsx";
 import { freeTogether, groupTitle, helpSentence, peopleCount } from "./words.ts";
 
 /**
@@ -109,9 +112,22 @@ function Headline({
   onNeedTimes: () => void;
 }) {
   const data = useClassData();
-  const { me } = useClassSnapshot();
+  const { me, course } = useClassSnapshot();
   const { busy, problem, run } = useAction();
 
+  if (course.people < SMALLEST_SHOWN_COUNT) {
+    return (
+      <div className="flex items-center justify-between gap-4">
+        <p className="text-lg leading-snug font-bold lg:text-2xl">
+          {course.people === 1 ? "You're the first one here. " : "There are two of you so far. "}
+          It takes three for seats to light up.
+        </p>
+        <ShareButton look="white" className="shrink-0">
+          Share the link
+        </ShareButton>
+      </div>
+    );
+  }
   if (!shown) {
     return (
       <p className="text-lg leading-snug font-bold lg:text-2xl">

@@ -1,10 +1,12 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useState } from "react";
 import { LONGEST_TOPIC } from "@/core/message-rules.ts";
-import { useAction, useClassData, useClassSnapshot } from "@/data/class-data-context.tsx";
+import { useClassData, useClassSnapshot } from "@/data/class-data-context.tsx";
+import { useAction } from "@/data/use-action.ts";
 import { Button } from "../ui/button.tsx";
 import { Problem, Sheet } from "../ui/sheet.tsx";
+import { TextField } from "../ui/text-field.tsx";
 import { TopicList, useSimilarTopics } from "./topic-finder.tsx";
 
 /** "I'm lost": say it in your own words, or tap one that already says it. */
@@ -14,9 +16,10 @@ export function LostSheet({ onClose, onPicked }: { onClose: () => void; onPicked
   const [text, setText] = useState("");
   const similar = useSimilarTopics(text);
   const { busy, problem, run, clearProblem } = useAction();
-  const inputId = useId();
+  const [isReporting, setIsReporting] = useState(false);
+  const [reported, setReported] = useState<string[]>([]);
   const isTyping = text.trim() !== "";
-  const offered = isTyping ? similar : topics;
+  const offered = (isTyping ? similar : topics).filter((topic) => !reported.includes(topic.id));
 
   return (
     <Sheet title="What lost you?" onClose={onClose}>
@@ -42,12 +45,8 @@ export function LostSheet({ onClose, onPicked }: { onClose: () => void; onPicked
           if (await run(() => data.tapLost({ text }))) onPicked();
         }}
       >
-        <label htmlFor={inputId} className="mb-1.5 block font-bold">
-          Say it your way. One word is enough.
-        </label>
-        <input
-          id={inputId}
-          type="text"
+        <TextField
+          label="Say it your way. One word is enough."
           data-first-focus
           autoComplete="off"
           autoCapitalize="none"
@@ -57,21 +56,39 @@ export function LostSheet({ onClose, onPicked }: { onClose: () => void; onPicked
             setText(event.target.value);
             clearProblem();
           }}
-          className="mb-4 h-13 w-full rounded-full border-2 border-seat bg-white px-5 text-lg text-ink"
+          className="mb-4"
         />
         <div aria-live="polite">
           {offered.length > 0 && (
             <h3 className="mb-2 font-bold">
-              {isTyping ? "Does one of these mean the same?" : "Lost right now"}
+              {isReporting
+                ? "Which one doesn't belong here?"
+                : isTyping
+                  ? "Does one of these mean the same?"
+                  : "Lost right now"}
             </h3>
           )}
           <TopicList
             topics={offered}
             disabled={busy}
             onPick={async (topic) => {
-              if (await run(() => data.tapLost({ topicId: topic.id }))) onPicked();
+              if (!isReporting) {
+                if (await run(() => data.tapLost({ topicId: topic.id }))) onPicked();
+              } else if (await run(() => data.reportTopic(topic.id))) {
+                setReported([...reported, topic.id]);
+                setIsReporting(false);
+              }
             }}
           />
+          {offered.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setIsReporting(!isReporting)}
+              className="mt-1 min-h-11 rounded-full text-[15px] font-bold text-deep underline underline-offset-4 hover:no-underline"
+            >
+              {isReporting ? "Don't report anything" : "Report one of these"}
+            </button>
+          )}
         </div>
         <div className="mt-4">
           <Problem>{problem}</Problem>
