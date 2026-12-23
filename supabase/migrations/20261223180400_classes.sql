@@ -45,7 +45,7 @@ declare
   v_class_id uuid;
   v_name text;
 begin
-  if (select auth.uid()) is null then
+  if (select rowmate.my_user_id()) is null then
     raise exception using errcode = 'RM401', message = 'Sign in with your school email first.';
   end if;
   select id into v_class_id from rowmate.classes where link = p_link;
@@ -155,10 +155,10 @@ declare
   v_class_id uuid;
   v_me rowmate.accounts_in_class;
 begin
-  perform pg_advisory_xact_lock(hashtextextended((select auth.uid())::text, 1));
+  perform pg_advisory_xact_lock(hashtextextended((select rowmate.my_user_id())::text, 1));
   if (
     select count(*) from rowmate.accounts_in_class
-    where user_id = (select auth.uid()) and role = 'owner' and joined_at > now() - interval '1 day'
+    where user_id = (select rowmate.my_user_id()) and role = 'owner' and joined_at > now() - interval '1 day'
   ) >= 5 then
     perform rowmate.refuse('You''ve made five classes today. Try again tomorrow.');
   end if;
@@ -179,7 +179,7 @@ begin
   perform rowmate.save_places(v_class_id, array['Library, first floor', 'Student union, main tables']);
 
   insert into rowmate.accounts_in_class (class_id, user_id, role)
-  values (v_class_id, (select auth.uid()), 'owner') returning * into v_me;
+  values (v_class_id, (select rowmate.my_user_id()), 'owner') returning * into v_me;
   perform rowmate.add_identity(v_me, p_kind, p_shown_name);
   return v_class_id;
 end
@@ -195,7 +195,7 @@ as $$
     'meets', c.meets,
     'endings', (select jsonb_agg(domain order by domain) from rowmate.class_domains where class_id = c.id),
     'joinedId', (
-      select class_id from rowmate.accounts_in_class where class_id = c.id and user_id = (select auth.uid())
+      select class_id from rowmate.accounts_in_class where class_id = c.id and user_id = (select rowmate.my_user_id())
     )
   )
   from rowmate.classes as c where c.link = p_link
@@ -216,7 +216,7 @@ begin
   end if;
   perform rowmate.lock_class(v_class_id);
   if exists (
-    select from rowmate.accounts_in_class where class_id = v_class_id and user_id = (select auth.uid())
+    select from rowmate.accounts_in_class where class_id = v_class_id and user_id = (select rowmate.my_user_id())
   ) then
     return v_class_id;
   end if;
@@ -234,7 +234,7 @@ begin
   end if;
 
   insert into rowmate.accounts_in_class (class_id, user_id)
-  values (v_class_id, (select auth.uid())) returning * into v_me;
+  values (v_class_id, (select rowmate.my_user_id())) returning * into v_me;
   perform rowmate.add_identity(v_me, p_kind, p_shown_name);
   perform rowmate.tell_class(v_class_id, 'class');
   return v_class_id;
@@ -248,5 +248,5 @@ as $$
     'id', c.id, 'name', c.name, 'room', c.room, 'meets', c.meets, 'isMine', a.role = 'owner'
   ) order by a.joined_at desc), '[]')
   from rowmate.accounts_in_class as a join rowmate.classes as c on c.id = a.class_id
-  where a.user_id = (select auth.uid())
+  where a.user_id = (select rowmate.my_user_id())
 $$;

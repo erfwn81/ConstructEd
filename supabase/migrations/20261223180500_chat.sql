@@ -12,7 +12,7 @@ begin
   from rowmate.group_members as m
   join rowmate.accounts_in_class as a on a.id = m.account_id
   join rowmate.groups as g on g.id = m.group_id
-  where m.group_id = p_group_id and a.user_id = (select auth.uid())
+  where m.group_id = p_group_id and a.user_id = (select rowmate.my_user_id())
     and m.answer in ('yes', 'waiting') and g.status <> 'closed';
   if v_seat.group_id is null then
     raise exception using errcode = 'RM404', message = 'This group isn''t here, or you''re not in it.';

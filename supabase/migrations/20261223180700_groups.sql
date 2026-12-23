@@ -424,6 +424,6 @@ create function public.am_in_class(p_class_id uuid) returns boolean
 language sql stable security definer set search_path = ''
 as $$
   select exists (
-    select from rowmate.accounts_in_class where class_id = p_class_id and user_id = (select auth.uid())
+    select from rowmate.accounts_in_class where class_id = p_class_id and user_id = (select rowmate.my_user_id())
   )
 $$;

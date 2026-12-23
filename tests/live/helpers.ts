@@ -44,7 +44,7 @@ export async function readCode(email: string, after: number): Promise<string> {
   await expect(async () => {
     const answer = await fetch(`${MAILPIT_URL}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`);
     const { messages } = (await answer.json()) as { messages: { Subject: string; Created: string }[] };
-    code = messages.find(({ Created }) => Date.parse(Created) >= after)?.Subject.match(/\d{6}/)?.[0] ?? "";
+    code = messages.find(({ Created }) => Date.parse(Created) >= after)?.Subject.match(/\d{6,}/)?.[0] ?? "";
     expect(code, `a code for ${email}`).not.toBe("");
   }).toPass();
   return code;
@@ -55,7 +55,7 @@ export async function signIn({ page, email }: Student): Promise<void> {
   const after = Date.now() - 1000;
   await page.getByRole("textbox", { name: "School email" }).fill(email);
   await page.getByRole("button", { name: "Send me a code" }).click();
-  await page.getByRole("textbox", { name: "6-digit code" }).fill(await readCode(email, after));
+  await page.getByRole("textbox", { name: "Code" }).fill(await readCode(email, after));
   await page.getByRole("button", { name: "Confirm" }).click();
 }
 

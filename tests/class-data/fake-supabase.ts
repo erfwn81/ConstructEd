@@ -47,7 +47,7 @@ export class FakeSupabase {
         const answer =
           headers.apikey === SECRET_KEY
             ? await this.db.callAsServer(name, args)
-            : await this.db.call({ userId: headers.Authorization!.replace("Bearer ", ""), email: "" }, name, args);
+            : await this.db.call({ userId: headers.Authorization!.replace("Bearer ", ""), email: "", signedInWith: "otp" }, name, args);
         await this.passOnEvents();
         return Response.json(answer ?? null);
       } catch (error) {

@@ -33,7 +33,9 @@
     "email": {
       // Never turn this off: it is what proves that an address is really theirs.
       "enable_confirmations": true,
-      "otp_length": 6,
+      // Two digits more than usual make up for the high limit on tries above:
+      // guessing one takes a hundred times longer.
+      "otp_length": 8,
       // Ten minutes.
       "otp_expiry": 600,
       "max_frequency": "60s",

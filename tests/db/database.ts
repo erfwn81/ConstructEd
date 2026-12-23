@@ -45,6 +45,8 @@ const MIGRATIONS = join(import.meta.dirname, "../../supabase/migrations");
 export interface Student {
   userId: string;
   email: string;
+  /** How Supabase says that this session began: with a code from an email, or some other way. */
+  signedInWith: string;
 }
 
 export interface LiveEvent {
@@ -95,18 +97,15 @@ export class TestDatabase {
       "insert into auth.users values (gen_random_uuid(), $1, $2) returning id",
       [email ?? `student${this.#people}@unc.edu`, how.confirmed === false ? null : new Date()],
     );
-    const student = { userId: user!.id, email: email ?? `student${this.#people}@unc.edu` };
-    this.#methods.set(student.userId, how.method ?? "otp");
-    return student;
+    return { userId: user!.id, email: email ?? `student${this.#people}@unc.edu`, signedInWith: how.method ?? "otp" };
   }
-  readonly #methods = new Map<string, string>();
 
   /** Runs SQL the way the Data API does for a signed-in student, or for nobody. */
   async queryAs<T>(who: Student | null, query: string, values: unknown[] = [], channel = ""): Promise<T[]> {
     try {
       return await this.sql.transaction(async (tx) => {
         const claims = who
-          ? { sub: who.userId, role: "authenticated", amr: [{ method: this.#methods.get(who.userId) }] }
+          ? { sub: who.userId, role: "authenticated", amr: [{ method: who.signedInWith }] }
           : { role: "anon" };
         await tx.query("select set_config('request.jwt.claims', $1, true), set_config('realtime.topic', $2, true)", [
           JSON.stringify(claims),

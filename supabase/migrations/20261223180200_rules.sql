@@ -189,7 +189,19 @@ create function rowmate.mailbox(p_email text) returns text
 language sql immutable set search_path = ''
 return lower(regexp_replace(p_email, '\+[^@]*@', '@'));
 
--- The caller's address, once a code or link sent to it has proved it is theirs.
+-- Who is calling, if they signed in with a code or a link from their own
+-- mailbox. Anyone else counts as nobody, here and in every function below. With
+-- one wrong setting, Supabase would let people put a password on a classmate's
+-- address, wait for that classmate to join, and then read their nickname.
+create function rowmate.my_user_id() returns uuid
+language sql stable set search_path = ''
+as $$
+  select auth.uid() where exists (
+    select from jsonb_array_elements(coalesce(auth.jwt() -> 'amr', '[]')) as proof
+    where proof ->> 'method' in ('otp', 'magiclink')
+  )
+$$;
+
 create function rowmate.my_email() returns text
 language plpgsql stable set search_path = ''
 as $$
@@ -198,13 +210,7 @@ declare
 begin
   select lower(u.email) into v_email
   from auth.users as u
-  where u.id = (select auth.uid())
-    and u.email_confirmed_at is not null
-    -- Not a password: that would trust the project's "Confirm email" setting.
-    and exists (
-      select from jsonb_array_elements(coalesce((select auth.jwt()) -> 'amr', '[]')) as proof
-      where proof ->> 'method' in ('otp', 'magiclink')
-    );
+  where u.id = (select rowmate.my_user_id()) and u.email_confirmed_at is not null;
   if v_email is null then
     raise exception using errcode = 'RM401', message = 'Sign in with your school email first.';
   end if;
@@ -227,7 +233,7 @@ declare
   v_me rowmate.accounts_in_class;
 begin
   select * into v_me from rowmate.accounts_in_class
-  where class_id = p_class_id and user_id = (select auth.uid());
+  where class_id = p_class_id and user_id = (select rowmate.my_user_id());
   if v_me.id is null then
     raise exception using errcode = 'RM404', message = 'This class isn''t here, or you''re not in it.';
   end if;
