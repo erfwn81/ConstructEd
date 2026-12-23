@@ -154,6 +154,24 @@ describe("class chat", () => {
     expect(newer.hasMore).toBe(false);
   });
 
+  it("fills a page even when most of it came from someone the reader blocked", async () => {
+    const course = await TestClass.make(db, 2);
+    const [reader, spammer] = course.students as [Student, Student];
+    const wanted: string[] = [];
+    for (let i = 0; i < 12; i++) {
+      if (i % 3 === 0) wanted.push(await course.say(course.owner, `Worth reading ${i}`));
+      else await course.say(spammer, `Noise ${i}`);
+    }
+    await db.call(reader, "block_person", { p_class_id: course.id, p_identity_id: (await course.see(spammer)).me.id });
+    const get = (args: object) => db.call<Page>(reader, "get_messages", { p_class_id: course.id, p_limit: 3, ...args });
+    const newest = await get({});
+    expect(newest).toMatchObject({ hasMore: true, messages: wanted.slice(1).map((id) => ({ id })) });
+    expect(await get({ p_before: wanted[1] })).toMatchObject({ hasMore: false, messages: [{ id: wanted[0] }] });
+    // Paging can also start from a message that has disappeared since.
+    const [, noise] = await course.read(course.owner);
+    expect(await get({ p_after: noise!.id })).toMatchObject({ hasMore: false, messages: wanted.slice(1).map((id) => ({ id })) });
+  });
+
   it("lets one message through every few seconds, class and groups together", async () => {
     const course = await TestClass.make(db, 3);
     const groupId = await course.openGroup(course.students);

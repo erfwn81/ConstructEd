@@ -306,4 +306,92 @@ describe("the demo's rules", () => {
     const others = visitor.see().groups.flatMap((g) => g.seats.filter((s) => !s.isMe).map((s) => s.identity.id));
     expect(new Set(others).size, "nobody sits in two of the groups").toBe(others.length);
   });
+
+  it("hides the words of a message the visitor reports, but not from their own", () => {
+    const visitor = new Visitor();
+    const theirs = visitor.see().messages.find((message) => !message.mine)!;
+    expect(visitor.world.reportMessage(theirs.id)).toEqual({ ok: true });
+    const seen = visitor.see().messages.find(({ id }) => id === theirs.id)!;
+    expect(seen).toMatchObject({ state: "reported", text: "" });
+    visitor.world.sendMessage("hello", visitor.now);
+    const mine = visitor.see().messages.find((message) => message.mine)!;
+    expect(visitor.world.reportMessage(mine.id).ok).toBe(false);
+    expect(visitor.see().messages.find(({ id }) => id === mine.id)!.text).toBe("hello");
+  });
+
+  it("takes a reported topic off the screen and out of the suggestions", () => {
+    const visitor = new Visitor();
+    const { world } = visitor;
+    expect(world.findSimilarTopics("osmosis", visitor.now).map(({ id }) => id)).toContain("osmosis");
+    expect(world.reportTopic("osmosis")).toEqual({ ok: true });
+    expect(visitor.see().topics.map(({ id }) => id)).not.toContain("osmosis");
+    expect(world.findSimilarTopics("osmosis", visitor.now).map(({ id }) => id)).not.toContain("osmosis");
+  });
+
+  it("keeps a blocked classmate out of the chat and out of every group, until the block is lifted", () => {
+    const visitor = new Visitor("block");
+    const { world } = visitor;
+    world.saveFreeTimes(["tue-eve"], visitor.now);
+    world.tapLost({ topicId: "osmosis" }, visitor.now);
+    const suggestion = visitor.waitFor((seen) => seen.suggestion, "a suggestion");
+    const { identity } = suggestion.seats.find((seat) => !seat.isMe)!;
+    expect(world.blockPerson(identity.id)).toEqual({ ok: true });
+    expect(visitor.see().blocked).toEqual([identity]);
+    world.answerSuggestion(suggestion.id, false, visitor.now);
+    const seatsBeside = () => visitor.see().suggestion?.seats.map((seat) => seat.identity.id) ?? [];
+    for (let i = 0; i < 4; i++) {
+      const next = visitor.waitFor((seen) => seen.suggestion, "another suggestion");
+      expect(seatsBeside()).not.toContain(identity.id);
+      world.answerSuggestion(next.id, false, visitor.now);
+    }
+
+    const talker = visitor.see().messages.find((message) => !message.mine)!.author;
+    const count = () => visitor.see().messages.filter((message) => message.author.id === talker.id).length;
+    const before = count();
+    world.blockPerson(talker.id);
+    expect(count()).toBe(0);
+    world.unblockPerson(talker.id);
+    expect(count()).toBe(before);
+    expect(world.blockPerson(visitor.see().me.id).ok, "not yourself").toBe(false);
+    expect(world.blockPerson("nobody").ok).toBe(false);
+  });
+
+  it("lets the visitor leave a group and find another one", () => {
+    const visitor = new Visitor("leave");
+    const { world } = visitor;
+    world.saveFreeTimes(["tue-eve"], visitor.now);
+    world.tapLost({ topicId: "osmosis" }, visitor.now);
+    const first = visitor.joinSuggestedGroup();
+    expect(world.leaveGroup(first.id)).toEqual({ ok: true });
+    expect(visitor.see().groups).toEqual([]);
+    expect(world.sendGroupMessage(first.id, "still here?", visitor.now).ok).toBe(false);
+    expect(world.leaveGroup(first.id).ok, "only once").toBe(false);
+    visitor.wait(30);
+    expect(visitor.see().groups, "nobody pulls them back in").toEqual([]);
+    expect(world.tapLost({ topicId: "osmosis" }, visitor.now)).toEqual({ ok: true });
+    const second = visitor.joinSuggestedGroup();
+    const names = (group: StudyGroup) => group.seats.map((seat) => seat.identity.id).sort();
+    expect(names(second)).not.toEqual(names(first));
+  });
+
+  it("finds a new time once a meeting is over", () => {
+    const visitor = new Visitor("over");
+    visitor.world.tapFirstDay(visitor.now);
+    visitor.world.saveFreeTimes(["tue-eve"], visitor.now);
+    const { id } = visitor.joinSuggestedGroup();
+    const { id: first } = visitor.group(id).meeting!;
+    visitor.world.answerMeeting(id, first, "yes", visitor.now);
+    visitor.waitFor((seen) => seen.groups[0]!.meeting!.isSet, "the meeting");
+    expect(visitor.group(id).meeting!.isOver).toBe(false);
+    expect(visitor.world.answerMeeting(id, first, "another", visitor.now).ok, "it is settled").toBe(false);
+
+    visitor.wait(3 * 24 * 60 * 60);
+    expect(visitor.group(id).meeting!.isOver).toBe(true);
+    expect(visitor.world.answerMeeting(id, first, "yes", visitor.now).ok, "too late").toBe(false);
+    expect(visitor.world.answerMeeting(id, first, "another", visitor.now)).toEqual({ ok: true });
+    const next = visitor.group(id).meeting!;
+    expect(next).toMatchObject({ isSet: false, isOver: false, iSaidYes: false });
+    visitor.world.answerMeeting(id, next.id, "yes", visitor.now);
+    visitor.waitFor((seen) => seen.groups[0]!.meeting!.isSet, "the next meeting");
+  });
 });

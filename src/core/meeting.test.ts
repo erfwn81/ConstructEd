@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { meetingTimeText, suggestMeeting, wallClock, type MeetingOption } from "./meeting.ts";
+import { meetingIsOver, meetingTimeText, suggestMeeting, wallClock, type MeetingOption } from "./meeting.ts";
 
 const places = ["Library, first floor", "Student union"];
 // 2026-12-28 is a Monday.
@@ -44,6 +44,18 @@ describe("suggesting a meeting", () => {
     const at = Date.parse("2026-12-29T03:30:00Z");
     expect(wallClock(at, "America/Chicago")).toEqual({ date: "2026-12-28", minutes: 21 * 60 + 30 });
     expect(wallClock(at, "UTC")).toEqual({ date: "2026-12-29", minutes: 3 * 60 + 30 });
+  });
+
+  it("is over once its time has passed, or two hours later when it was set", () => {
+    const option = { freeTime: "mon-day", date: "2026-12-28", time: "15:00", place: places[0]! } as const;
+    const at = (hour: number, minute: number, date = "2026-12-28") => ({ date, minutes: hour * 60 + minute });
+    expect(meetingIsOver(option, false, at(14, 59))).toBe(false);
+    expect(meetingIsOver(option, false, at(15, 1))).toBe(true);
+    expect(meetingIsOver(option, true, at(16, 59))).toBe(false);
+    expect(meetingIsOver(option, true, at(17, 1))).toBe(true);
+    // Another day decides before the hour does.
+    expect(meetingIsOver(option, true, at(8, 0, "2026-12-29"))).toBe(true);
+    expect(meetingIsOver(option, false, at(23, 0, "2026-12-27"))).toBe(false);
   });
 
   it("writes the time in plain words", () => {
