@@ -62,7 +62,9 @@ create table rowmate.topics (
   class_id uuid not null references rowmate.classes on delete cascade,
   label text not null,
   created_by uuid references rowmate.accounts_in_class on delete set null,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  -- Taken off the board by whoever looks after the class, or by three reports.
+  taken_down_at timestamptz
 );
 create index on rowmate.topics (class_id, created_at desc);
 create index on rowmate.topics (created_by, created_at desc);
@@ -186,6 +188,14 @@ create table rowmate.reports (
   primary key (message_id, reporter_id)
 );
 create index on rowmate.reports (reporter_id);
+
+create table rowmate.topic_reports (
+  topic_id uuid not null references rowmate.topics on delete cascade,
+  reporter_id uuid not null references rowmate.accounts_in_class on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (topic_id, reporter_id)
+);
+create index on rowmate.topic_reports (reporter_id);
 
 -- Like a block, a mute names an identity and applies to the person.
 create table rowmate.mutes (

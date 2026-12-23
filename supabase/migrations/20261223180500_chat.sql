@@ -160,6 +160,7 @@ begin
     where m.group_id = p_group_id and m.account_id = v_me.id;
   end if;
 
+  perform rowmate.lock_chat(p_class_id);
   insert into rowmate.messages (class_id, group_id, identity_id, body)
   values (p_class_id, p_group_id, v_identity.id, rowmate.check_text(p_text, 500, v_identity.kind = 'real'))
   returning * into v_message;

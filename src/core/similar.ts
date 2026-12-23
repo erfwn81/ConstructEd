@@ -25,11 +25,11 @@ const FILLER = new Set(
   ).split(" "),
 );
 
-export function findSimilar(
+export function findSimilar<T extends Wording>(
   text: string,
-  wordings: readonly Wording[],
+  wordings: readonly T[],
   limit: number = MOST_SUGGESTIONS,
-): Wording[] {
+): T[] {
   return wordings
     .map((wording) => ({
       wording,

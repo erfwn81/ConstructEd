@@ -52,6 +52,37 @@ describe("the three buttons", () => {
   });
 });
 
+describe("a topic that breaks the rules", () => {
+  const report = (who: Student, topicId: string) => db.call(who, "report_topic", { p_topic_id: topicId });
+
+  it("comes down after three reports, and can't be posted again", async () => {
+    const course = await TestClass.make(db, 6);
+    const [a, b, c, ...readers] = course.students as [Student, Student, Student, ...Student[]];
+    const topicId = await course.getLost(a, "why Sam smells");
+    for (const who of [b, c]) await course.tap(who, "lost", topicId);
+    await report(readers[0]!, topicId);
+    await report(readers[0]!, topicId);
+    await report(readers[1]!, topicId);
+    expect((await course.see(a)).topics).toHaveLength(1);
+    await db.takeEvents();
+    await report(readers[2]!, topicId);
+    expect(await course.see(a)).toMatchObject({ topics: [], taps: { lost: null } });
+    expect(await db.takeEvents()).toEqual([{ topic: `class:${course.id}`, event: "class", payload: {} }]);
+    expect(await db.callAsServer("current_topics", { p_class_id: course.id })).toEqual([]);
+    await expect(course.tap(a, "lost", topicId)).rejects.toThrow(/That one is gone/);
+    await expect(course.getLost(a, "Why Sam smells")).rejects.toThrow(/taken down/);
+  });
+
+  it("comes down at once for the person who looks after the class, and is logged", async () => {
+    const course = await TestClass.make(db, 1);
+    const topicId = await course.getLost(course.students[0]!, "why Sam smells");
+    await report(course.owner, topicId);
+    expect(await db.callAsServer("current_topics", { p_class_id: course.id })).toEqual([]);
+    const { log } = await db.call<{ log: object[] }>(course.owner, "get_class_settings", { p_class_id: course.id });
+    expect(log).toMatchObject([{ by: "you", action: "take-down-topic", about: null, detail: null }]);
+  });
+});
+
 describe("matching", () => {
   it("puts someone who gets it with people who are lost", async () => {
     const course = await TestClass.make(db, 4);
