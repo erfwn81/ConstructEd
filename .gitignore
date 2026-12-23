@@ -1,0 +1,28 @@
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Dependencies and environments
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Build output, caches and logs
+dist/
+build/
+.next/
+coverage/
+.pytest_cache/
+*.log
+
+# Machine-specific files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+settings.local.json
