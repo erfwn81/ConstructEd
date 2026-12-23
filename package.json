@@ -16,6 +16,7 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test --trace off",
     "supabase": "supabase start -x studio,logflare,vector,storage-api,imgproxy,postgres-meta,supavisor",
+    "supabase:push": "supabase db push --remote && supabase functions deploy --use-api && supabase config push",
     "test:live": "playwright test -c playwright.live.config.ts --trace off",
     "check": "npm run typecheck && npm run lint && npm run test && npm run build"
   },
