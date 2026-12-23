@@ -20,7 +20,7 @@ export function hasBlockedWord(text: string): boolean {
     .replace(/[\u0300-\u036f\u200b-\u200d\ufeff]/g, "")
     .toLowerCase()
     // "sh!t" is a word with a lookalike in it. "sh!" at the end is just a shout.
-    .replace(/[013457@$!](?=[a-z])/g, (mark) => LOOKALIKES[mark] ?? mark);
+    .replace(/[013457@$!](?=[013457@$!]*[a-z])/g, (mark) => LOOKALIKES[mark] ?? mark);
 
   const words = plain.split(/[^a-z]+/).filter(Boolean);
   if (words.some(isBlocked)) return true;
