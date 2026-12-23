@@ -32,11 +32,11 @@ Milestones 1 and 2 of 4 are done. The demo class runs in the browser with 40 sim
 2. Get the code and install the dependencies. npm prints some "peer dependency" warnings about ESLint plugins. They are harmless.
 
    ```bash
-   git clone https://github.com/erfwn81/constructed.git
+   git clone https://github.com/erfwn81/ConstructEd.git
    ```
 
    ```bash
-   cd constructed
+   cd ConstructEd
    ```
 
    ```bash
