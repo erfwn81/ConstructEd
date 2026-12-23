@@ -1,12 +1,12 @@
 "use client";
 
-import { useRef } from "react";
 import { meetingTimeText } from "@/core/meeting.ts";
 import { useClassData } from "@/data/class-data-context.tsx";
 import type { GroupMeeting } from "@/data/types.ts";
 import { useAction } from "@/data/use-action.ts";
 import { Button } from "../ui/button.tsx";
 import { CheckIcon } from "../ui/icons.tsx";
+import { useKeepFocus } from "../ui/keep-focus.ts";
 import { Problem } from "../ui/sheet.tsx";
 
 /** When and where to meet. It says what the student answered, never what others did. */
@@ -14,13 +14,11 @@ export function MeetingCard({ groupId, meeting }: { groupId: string; meeting: Gr
   const data = useClassData();
   const { busy, problem, run } = useAction();
   const { id, option, isSet, isOver, iSaidYes } = meeting;
-  const card = useRef<HTMLElement>(null);
   const answer = (choice: "yes" | "another") => run(() => data.answerMeeting(groupId, id, choice));
 
   return (
     <section
-      ref={card}
-      tabIndex={-1}
+      {...useKeepFocus<HTMLElement>()}
       aria-label="Meeting"
       className="mx-4 border-b-2 border-pale pt-5 pb-3 focus:outline-none sm:mx-6 short:pt-4 short:pb-2"
     >
@@ -41,14 +39,7 @@ export function MeetingCard({ groupId, meeting }: { groupId: string; meeting: Gr
       {(!isSet || isOver) && (
         <div className="mt-3 flex flex-wrap gap-2 short:mt-2">
           {!iSaidYes && !isOver && (
-            <Button
-              look="deep"
-              disabled={busy}
-              onClick={async () => {
-                // This button goes away, so hand its focus to the card.
-                if (await answer("yes")) card.current?.focus();
-              }}
-            >
+            <Button look="deep" disabled={busy} onClick={() => answer("yes")}>
               Yes, that works
             </Button>
           )}

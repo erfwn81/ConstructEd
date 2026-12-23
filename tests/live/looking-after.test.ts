@@ -90,18 +90,22 @@ test("a blocked name disappears, and comes back after an undo", async ({ newStud
   await classmate.say("Buy my notes, ten dollars");
   const chat = owner.page.getByRole("log");
   await expect(chat).toContainText("ten dollars");
+  // By keyboard. The buttons go away, and focus stays close to where they were.
   const block = async () => {
-    await owner.page.getByRole("button", { name: /^Report or block/ }).click();
-    await owner.page.getByRole("button", { name: /^Block / }).click();
+    await owner.page.getByRole("button", { name: /^Report or block/ }).press("Enter");
+    await owner.page.getByRole("button", { name: /^Block / }).press("Enter");
     await expect(chat).not.toContainText("ten dollars");
+    await expect(chat).toBeFocused();
   };
   await block();
-  await owner.page.getByRole("button", { name: "Undo" }).click();
+  await owner.page.getByRole("button", { name: "Undo" }).press("Enter");
   await expect(chat).toContainText("ten dollars");
+  await expect(chat).toBeFocused();
   await block();
   await owner.page.getByRole("link", { name: "Settings" }).click();
-  await owner.page.getByRole("button", { name: /^Unblock/ }).click();
+  await owner.page.getByRole("button", { name: /^Unblock/ }).press("Enter");
   await expect(owner.page.getByText("Nobody. To block someone")).toBeVisible();
+  await expect(owner.page.getByRole("region", { name: "People you blocked" })).toBeFocused();
   await owner.page.getByRole("link", { name: "Class", exact: true }).click();
   await expect(chat).toContainText("ten dollars");
 });

@@ -8,6 +8,7 @@ import { WriteBox } from "../chat/write-box.tsx";
 import { freeTogether, helpSentence, yourGroupTitle } from "../class/words.ts";
 import { ButtonLink } from "../ui/button.tsx";
 import { BackIcon } from "../ui/icons.tsx";
+import { useKeepFocus } from "../ui/keep-focus.ts";
 import { GroupSeats } from "./group-seats.tsx";
 import { LeaveGroup } from "./leave-group.tsx";
 import { MeetingCard } from "./meeting-card.tsx";
@@ -19,6 +20,7 @@ export function GroupScreen({ groupId }: { groupId: string | null }) {
   const { groups, me } = useClassSnapshot();
   const group = groups.find(({ id }) => id === groupId);
   const isOpen = group?.status === "open";
+  const keepFocus = useKeepFocus<HTMLElement>();
 
   useEffect(() => {
     if (groupId && isOpen) data.openGroupChat(groupId);
@@ -31,24 +33,30 @@ export function GroupScreen({ groupId }: { groupId: string | null }) {
 
   if (!group) {
     return (
-      <main className="surface-deep flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
-        <h1 className="text-2xl font-extrabold">This group isn&apos;t here</h1>
-        <p className="max-w-sm">
-          {data.mode === "demo"
-            ? "It may be from before you started over."
-            : "It may have closed because too few of you said yes, or you left it."}{" "}
-          Tap a button in the class to get a new one.
-        </p>
-        <ButtonLink href={links.class} look="white">
-          Back to the class
-        </ButtonLink>
+      <main className="surface-deep flex flex-1 flex-col items-center justify-center px-6 text-center">
+        <div className="not-at-once flex flex-col items-center gap-4">
+          <h1 className="text-2xl font-extrabold">This group isn&apos;t here</h1>
+          <p className="max-w-sm">
+            {data.mode === "demo"
+              ? "It may be from before you started over."
+              : "It may have closed because too few of you said yes, or you left it."}{" "}
+            Tap a button in the class to get a new one.
+          </p>
+          <ButtonLink href={links.class} look="white">
+            Back to the class
+          </ButtonLink>
+        </div>
       </main>
     );
   }
 
   return (
     <main className="surface-deep flex min-h-0 flex-1 flex-col stubby:overflow-y-auto lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(26rem,34rem)] lg:gap-6 lg:pr-6">
-      <section aria-label="Your group" className="shrink-0 px-4 pt-1 pb-10 sm:px-6 short:pt-0 short:pb-9 writing:hidden lg:flex lg:min-h-0 lg:flex-col lg:overflow-y-auto lg:px-10 lg:pt-6">
+      <section
+        {...keepFocus}
+        aria-label="Your group"
+        className="shrink-0 px-4 pt-1 pb-10 focus:outline-none sm:px-6 short:pt-0 short:pb-9 writing:hidden lg:flex lg:min-h-0 lg:flex-col lg:overflow-y-auto lg:px-10 lg:pt-6"
+      >
         <div className="flex items-center justify-between">
           <Link
             href={links.class}
