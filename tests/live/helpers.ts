@@ -20,9 +20,8 @@ export const test = base.extend<{ newStudent: (email?: string) => Promise<Studen
       page.on("pageerror", (error) => problems.push(error.message));
       page.on("console", (message) => {
         // Browsers log every refused or dropped request by themselves. The tests look at what the app says about it.
-        if (message.type() === "error" && !message.text().startsWith("Failed to load resource")) {
-          problems.push(message.text());
-        }
+        const isBrowsersOwn = /^Failed to load resource|net::ERR_INTERNET_DISCONNECTED/.test(message.text());
+        if (message.type() === "error" && !isBrowsersOwn) problems.push(message.text());
       });
       return { page, email };
     });
