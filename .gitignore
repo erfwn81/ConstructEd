@@ -1,0 +1,30 @@
+# dependencies
+/node_modules
+
+# Next.js
+/.next/
+/out/
+next-env.d.ts
+*.tsbuildinfo
+
+# tests
+/coverage
+/test-results
+/playwright-report
+/blob-report
+
+# local settings and secrets: only .env.example is ever committed
+.env*
+!.env.example
+
+# Supabase local state
+/supabase/.temp
+/supabase/.branches
+
+# hosting and editors
+.vercel
+.DS_Store
+.idea
+.vscode
+npm-debug.log*
+*.pem
