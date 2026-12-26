@@ -6,16 +6,6 @@ beforeAll(async () => {
   db = await TestDatabase.start();
 });
 
-interface Settings {
-  endings: string[];
-  places: string[];
-  reports: { messageId: string; author: { name: string }; text: string; inGroup: boolean; isHidden: boolean; reasons: Record<string, number> }[];
-  muted: { id: string; name: string }[];
-  log: { by: string; action: string; about: string | null; detail: string | null }[];
-}
-const settingsOf = (course: TestClass) =>
-  db.call<Settings>(course.owner, "get_class_settings", { p_class_id: course.id });
-
 describe("joining a class", () => {
   const join = async (course: TestClass, who: Student, name = "Quiet Heron", kind = "nickname") =>
     db.call(who, "join_class", { p_link: (await course.see(course.owner)).link, p_kind: kind, p_shown_name: name });
@@ -36,8 +26,8 @@ describe("joining a class", () => {
   it("says what is wrong with an address before any code is sent to it", async () => {
     const course = await TestClass.make(db, 0);
     const { link } = await course.see(course.owner);
-    const check = (email: string, link?: string) =>
-      db.call<string | null>(null, "check_address", { p_email: email, p_link: link ?? null });
+    const check = (email: string, link: string | null = null) =>
+      db.call<string | null>(null, "check_address", { p_email: email, p_link: link });
     for (const email of ["sam@unc.edu", " Sam@Live.UNC.edu "]) expect(await check(email, link)).toBeNull();
     expect(await check("sam@notunc.edu", link)).toBe("This class is for unc.edu addresses, and yours is at notunc.edu.");
     expect(await check("sam@duke.edu")).toBeNull();
@@ -97,7 +87,8 @@ describe("joining a class", () => {
     expect(fresh).not.toBe(link);
     expect(await db.call(null, "look_up_class", { p_link: link })).toBeNull();
     expect(await db.call(null, "look_up_class", { p_link: fresh })).toEqual({
-      name: "Biology 101", room: "Genome Sciences 100", meets: "Tue and Thu, 9:30 am", endings: ["unc.edu"], joinedId: null,
+      name: "Biology 101", room: "Genome Sciences 100", meets: "Tue and Thu, 9:30 am", endings: ["unc.edu"], asTeacher: false,
+      joinedId: null,
     });
     await expect(
       db.call(await db.signUp(), "join_class", { p_link: link, p_kind: "nickname", p_shown_name: "Quiet Heron" }),
@@ -226,7 +217,7 @@ describe("class chat", () => {
     const groupId = await course.openGroup(course.students);
     const [student] = course.students as [Student];
     const send = (text: string, groupId: string | null = null) =>
-      db.call(student, "send_message", { p_class_id: course.id, p_text: text, p_group_id: groupId });
+      db.call(student, "send_message", { p_class_id: course.id, p_text: text, p_chat_id: groupId });
     await send("one");
     await expect(send("two")).rejects.toThrow(/One message every few seconds/);
     await expect(send("two", groupId)).rejects.toThrow(/One message every few seconds/);
@@ -312,9 +303,9 @@ describe("reports", () => {
     expect((await course.read(reader))[0]!.state).toBe("hidden");
     expect(await db.takeEvents()).toContainEqual({ topic: `class:${course.id}`, event: "message", payload: { id } });
 
-    const { reports } = await settingsOf(course);
+    const { reports } = await course.settings();
     expect(reports).toMatchObject([
-      { messageId: id, text: "Something unkind", isHidden: true, inGroup: false, reasons: { mean: 2, identity: 1 } },
+      { messageId: id, text: "Something unkind", isHidden: true, where: "class", reasons: { mean: 2, identity: 1 } },
     ]);
     expect((await course.see(course.owner)).reportsToReview).toBe(1);
     expect((await course.see(a)).reportsToReview).toBeNull();
@@ -338,7 +329,7 @@ describe("reports", () => {
       ]);
     }
     expect(await db.rows("select body from rowmate.messages where id = $1", [removed])).toEqual([{ body: "" }]);
-    const { reports, log } = await settingsOf(course);
+    const { reports, log } = await course.settings();
     expect(reports).toEqual([]);
     expect(log.map(({ by, action }) => [by, action])).toEqual([["you", "delete-message"], ["you", "keep-message"]]);
     expect(JSON.stringify(log)).not.toContain("bad");
@@ -348,7 +339,7 @@ describe("reports", () => {
     const course = await TestClass.make(db, 3);
     const id = await course.say(course.owner, "The owner is unkind");
     for (const who of course.students) await report(who, id);
-    expect((await settingsOf(course)).reports).toEqual([]);
+    expect((await course.settings()).reports).toEqual([]);
     expect((await course.see(course.owner)).reportsToReview).toBe(0);
     for (const keep of [true, false]) {
       await expect(review(course, id, keep)).rejects.toThrow(/Nobody can act on a report about their own/);
@@ -371,7 +362,7 @@ describe("reports", () => {
       expect((await course.read(who, groupId))[0]).toMatchObject({ state: "hidden", text: "" });
     }
     // Whoever looks after the class sees that one message, not the chat.
-    expect((await settingsOf(course)).reports).toMatchObject([{ messageId: id, inGroup: true }]);
+    expect((await course.settings()).reports).toMatchObject([{ messageId: id, where: "group" }]);
     await review(course, id, false);
     expect((await course.read(c, groupId))[0]!.state).toBe("removed");
   });
@@ -397,10 +388,10 @@ describe("looking after a class", () => {
     expect((await course.see(a)).iAmMuted).toBe(true);
     for (const place of [null, groupId]) await expect(course.say(a, "hi", place)).rejects.toThrow(/muted/);
     await expect(course.getLost(a, "being muted")).rejects.toThrow(/muted/);
-    expect((await settingsOf(course)).muted).toMatchObject([{ id, name }]);
+    expect((await course.settings()).muted).toMatchObject([{ id, name }]);
     await act("unmute_person");
     await course.say(a, "hi");
-    expect((await settingsOf(course)).log.map(({ action, about }) => [action, about])).toEqual([
+    expect((await course.settings()).log.map(({ action, about }) => [action, about])).toEqual([
       ["unmute", name],
       ["mute", name],
     ]);
@@ -428,8 +419,9 @@ describe("looking after a class", () => {
     await expect(save(course.owner, { p_endings: ["yahoo.com"] })).rejects.toThrow(/Anyone can get an address/);
     await save(course.owner);
     expect((await course.see(course.owner)).course).toMatchObject({ name: "Biology 102", room: null, when: "Mondays" });
-    expect(await settingsOf(course)).toMatchObject({
-      endings: ["duke.edu", "unc.edu"], places: ["Davis Library, first floor"], log: [{ action: "save-details" }],
+    expect(await course.settings()).toMatchObject({
+      log: [{ action: "save-details" }],
+      forOwner: { endings: ["duke.edu", "unc.edu"], places: ["Davis Library, first floor"] },
     });
     await course.join("someone@duke.edu");
   });

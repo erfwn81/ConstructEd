@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite, type Results } from "@electric-sql/pglite";
+import { vector } from "@electric-sql/pglite-pgvector";
 import type { FreeTime } from "../../src/core/free-times.ts";
 import { matchGroups, type MatchInput } from "../../src/core/matching.ts";
 
@@ -17,6 +18,9 @@ const SUPABASE = `
   grant usage on schema public to anon, authenticated, service_role;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
   alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
+
+  create schema extensions;
+  grant usage on schema extensions to anon, authenticated, service_role;
 
   create schema auth;
   grant usage on schema auth to anon, authenticated, service_role;
@@ -77,13 +81,19 @@ export class TestDatabase {
     this.sql = sql;
   }
 
-  static async start(): Promise<TestDatabase> {
-    const sql = await PGlite.create();
+  static async start(options: { before?: string } = {}): Promise<TestDatabase> {
+    const sql = await PGlite.create({ extensions: { vector } });
     await sql.exec(SUPABASE);
+    const db = new TestDatabase(sql);
+    await db.migrate("", options.before);
+    return db;
+  }
+
+  /** Runs the migrations from one point in time up to another. */
+  async migrate(from: string, before = "9"): Promise<void> {
     for (const file of readdirSync(MIGRATIONS).sort()) {
-      await sql.exec(readFileSync(join(MIGRATIONS, file), "utf8"));
+      if (file >= from && file < before) await this.sql.exec(readFileSync(join(MIGRATIONS, file), "utf8"));
     }
-    return new TestDatabase(sql);
   }
 
   /** Straight to the tables, as nobody but the server can. */
@@ -152,13 +162,16 @@ export class TestDatabase {
 
 export interface Snapshot {
   course: { id: string; name: string; people: number; room: string | null; when: string | null };
-  link: string;
+  link: string | null;
   role: string;
   chatOn: boolean;
   pausedUntil: number | null;
   iAmMuted: boolean;
   reportsToReview: number | null;
-  me: { id: string; name: string; kind: string; freeTimes: string[]; realName: string };
+  me: {
+    id: string; name: string; kind: string; freeTimes: string[]; realName: string; tags: string[];
+    emailsOn: boolean; privateIsOn: boolean;
+  };
   topics: { id: string; label: string; lost: number }[];
   firstDay: number | null;
   taps: { lost: { topicId: string; label: string } | null; gets: { topicId: string } | null; firstDay: boolean };
@@ -171,6 +184,12 @@ export interface Snapshot {
     meeting: { id: string; option: Record<string, string>; isSet: boolean; isOver: boolean; iSaidYes: boolean } | null;
     names: { shown: boolean; iAgreed: boolean };
   }[];
+  openGroups: {
+    id: string; topic: string | null; taken: number; sharedTimes: string[]; someoneGetsIt: boolean;
+    meets: { date: string; time: string } | null;
+  }[];
+  privateChats: { id: string; person: { id: string; name: string }; status: string; isNew: boolean; lastAt: number }[];
+  helping: { id: string; name: string; accepted: boolean }[];
   blocked: { id: string; name: string }[];
 }
 
@@ -178,7 +197,24 @@ export interface Seat {
   identity: { id: string; name: string; kind: string };
   isMe: boolean;
   getsIt: boolean;
+  tags: string[];
   realName: string | null;
+}
+
+export interface Settings {
+  reports: {
+    messageId: string; author: { name: string }; text: string; where: string; isHidden: boolean;
+    reasons: Record<string, number>;
+  }[];
+  muted: { id: string; name: string }[];
+  log: { by: string; helper: string | null; action: string; about: string | null; detail: string | null }[];
+  forOwner: {
+    endings: string[];
+    places: string[];
+    helpers: { id: string; name: string; accepted: boolean }[];
+    teachers: { id: string; name: string }[];
+    invitations: { id: string; email: string; link: string }[];
+  } | null;
 }
 
 export interface Page {
@@ -228,17 +264,51 @@ export class TestClass {
     return student;
   }
 
+  settings(who: Student = this.owner): Promise<Settings> {
+    return this.db.call<Settings>(who, "get_class_settings", { p_class_id: this.id });
+  }
+
+  /** The id of the name that someone writes under now. */
+  async nameOf(who: Student): Promise<string> {
+    return (await this.see(who)).me.id;
+  }
+
+  /** Asks someone to help look after the class, and lets them say yes. */
+  async addHelper(who: Student): Promise<string> {
+    const about = { p_class_id: this.id, p_identity_id: await this.nameOf(who) };
+    await this.db.call(this.owner, "ask_to_help", about);
+    await this.db.call(who, "answer_help_request", { ...about, p_accept: true });
+    return about.p_identity_id;
+  }
+
+  /** The link that only this address can use. */
+  async invite(email: string): Promise<string> {
+    await this.db.call(this.owner, "invite_teacher", { p_class_id: this.id, p_email: email });
+    return (await this.settings()).forOwner!.invitations.find((invitation) => invitation.email === email)!.link;
+  }
+
+  async addTeacher(name = "Dana Ruiz"): Promise<Student> {
+    const teacher = await this.db.signUp();
+    const args = { p_link: await this.invite(teacher.email), p_kind: "teacher", p_shown_name: name };
+    await this.db.call(teacher, "join_class", args);
+    return teacher;
+  }
+
+  switchName(who: Student, realName: string): Promise<unknown> {
+    return this.db.call(who, "switch_to_real_name", { p_class_id: this.id, p_name: realName });
+  }
+
   see(who: Student): Promise<Snapshot> {
     return this.db.call<Snapshot>(who, "get_class", { p_class_id: this.id });
   }
 
   async read(who: Student, groupId: string | null = null): Promise<Page["messages"]> {
-    return (await this.db.call<Page>(who, "get_messages", { p_class_id: this.id, p_group_id: groupId })).messages;
+    return (await this.db.call<Page>(who, "get_messages", { p_class_id: this.id, p_chat_id: groupId })).messages;
   }
 
   async say(who: Student, text: string, groupId: string | null = null): Promise<string> {
     await this.db.passSeconds();
-    const args = { p_class_id: this.id, p_text: text, p_group_id: groupId };
+    const args = { p_class_id: this.id, p_text: text, p_chat_id: groupId };
     return (await this.db.call<{ id: string }>(who, "send_message", args)).id;
   }
 

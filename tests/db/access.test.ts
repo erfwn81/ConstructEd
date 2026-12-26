@@ -70,41 +70,48 @@ const callableBy = async (role: string) =>
   ).map(({ name }) => name);
 
 describe("the functions", () => {
-  it("let a visitor who hasn't signed in check an address and a link, and nothing else", async () => {
-    expect(await callableBy("anon")).toEqual(["public.check_address", "public.look_up_class"]);
+  it("let a visitor who hasn't signed in check an address and a link, turn emails off, and nothing else", async () => {
+    expect(await callableBy("anon")).toEqual([
+      "public.check_address", "public.look_up_class", "public.turn_emails_off",
+    ]);
   });
 
   it("are open to students only by name", async () => {
     expect(await callableBy("authenticated")).toEqual(
       [
-        "agree_to_names", "am_in_class", "answer_meeting", "answer_suggestion", "block_person", "can_listen",
-        "check_address", "clear_tap", "delete_message", "get_class", "get_class_settings", "get_message",
-        "get_messages", "join_class", "leave_group", "look_up_class", "make_class", "mute_person", "my_classes",
-        "my_school_ending", "pause_chat", "replace_link", "report_message", "report_topic", "review_message",
-        "save_class_details", "save_free_times", "send_message", "set_class_chat", "suggest_nickname", "tap",
-        "unblock_person", "unmute_person",
+        "agree_to_names", "am_student_in", "answer_help_request", "answer_meeting", "answer_private_request",
+        "answer_suggestion", "ask_to_help", "block_person", "can_listen", "cancel_invitation", "check_address",
+        "clear_tap", "delete_message", "get_class", "get_class_settings", "get_message", "get_messages",
+        "get_person", "invite_teacher", "join_class", "join_open_group", "leave_group", "look_up_class",
+        "make_class", "mute_person", "my_classes", "my_school_ending", "pause_chat", "remove_helper",
+        "remove_teacher", "replace_link", "report_message", "report_topic", "review_message", "save_class_details",
+        "save_free_times", "save_tags", "saw_private_chat", "send_message", "set_class_chat", "set_emails",
+        "set_private_messages", "suggest_nickname", "switch_to_real_name", "tap", "turn_emails_off",
+        "unblock_person", "unmute_person", "write_privately",
       ].map((name) => `public.${name}`),
     );
   });
 
-  it("keep matching for the server alone", async () => {
-    expect(await callableBy("service_role")).toEqual([
-      "public.current_topics",
-      "public.matching_input",
-      "public.save_groups",
-    ]);
+  it("keep matching, raw topics and email addresses for the server alone", async () => {
+    expect(await callableBy("service_role")).toEqual(
+      ["current_topics", "emails_sent", "matching_input", "save_groups", "save_meanings", "take_emails"].map(
+        (name) => `public.${name}`,
+      ),
+    );
     const course = await TestClass.make(db, 1);
-    for (const who of [null, course.owner, course.students[0]!]) {
-      const refusal = await refusalOf(db.call(who, "matching_input", { p_class_id: course.id }));
-      expect(refusal.message).toMatch(/permission denied/);
+    for (const who of [null, course.owner, course.students[0]!, await course.addTeacher()]) {
+      for (const name of ["matching_input", "current_topics", "take_emails"]) {
+        const refusal = await refusalOf(db.call(who, name, { p_class_id: course.id }));
+        expect(refusal.message).toMatch(/permission denied/);
+      }
     }
   });
 });
 
 /** The functions that don't need a class, or that say themselves whether someone is in it. */
 const FOR_ANYONE = [
-  "am_in_class", "can_listen", "check_address", "join_class", "look_up_class", "make_class", "my_classes",
-  "my_school_ending", "suggest_nickname",
+  "am_student_in", "can_listen", "check_address", "join_class", "look_up_class", "make_class", "my_classes",
+  "my_school_ending", "set_emails", "suggest_nickname", "turn_emails_off",
 ];
 
 describe("an outsider", () => {
@@ -113,6 +120,10 @@ describe("an outsider", () => {
     const [a, b, c] = course.students as [Student, Student, Student];
     const messageId = await course.say(a, "Is the quiz on Friday?");
     const groupId = await course.openGroup([a, b, c]);
+    await db.passSeconds();
+    const privateId = await db.call<string>(a, "write_privately", {
+      p_class_id: course.id, p_identity_id: await course.nameOf(b), p_text: "Just between us",
+    });
     const seat = (await course.see(a)).me.id;
     const topicId = await course.getLost(course.students[3]!, "osmosis");
     const meetingId = (await course.see(a)).groups[0]!.meeting!.id;
@@ -129,10 +140,19 @@ describe("an outsider", () => {
       ["get_class", { p_class_id: course.id }],
       ["get_class_settings", { p_class_id: course.id }],
       ["get_messages", { p_class_id: course.id }],
-      ["get_messages", { p_class_id: course.id, p_group_id: groupId }],
+      ["get_messages", { p_class_id: course.id, p_chat_id: groupId }],
+      ["get_messages", { p_class_id: course.id, p_chat_id: privateId }],
       ["get_message", { p_message_id: messageId }],
       ["send_message", { p_class_id: course.id, p_text: "hello" }],
-      ["send_message", { p_class_id: course.id, p_text: "hello", p_group_id: groupId }],
+      ["send_message", { p_class_id: course.id, p_text: "hello", p_chat_id: groupId }],
+      ["send_message", { p_class_id: course.id, p_text: "hello", p_chat_id: privateId }],
+      ["write_privately", { p_class_id: course.id, p_identity_id: seat, p_text: "hello" }],
+      ["answer_private_request", { p_chat_id: privateId, p_accept: true }],
+      ["saw_private_chat", { p_chat_id: privateId }],
+      ["set_private_messages", { p_class_id: course.id, p_on: false }],
+      ["get_person", { p_class_id: course.id, p_identity_id: seat }],
+      ["save_tags", { p_class_id: course.id, p_tags: ["Commuter"], p_major: null }],
+      ["switch_to_real_name", { p_class_id: course.id, p_name: "Eve Lee" }],
       ["report_message", { p_message_id: messageId, p_reason: "spam" }],
       ["block_person", { p_class_id: course.id, p_identity_id: seat }],
       ["unblock_person", { p_class_id: course.id, p_identity_id: seat }],
@@ -141,6 +161,7 @@ describe("an outsider", () => {
       ["report_topic", { p_topic_id: topicId }],
       ["save_free_times", { p_class_id: course.id, p_times: ["tue-eve"] }],
       ["answer_suggestion", { p_group_id: groupId, p_accept: true }],
+      ["join_open_group", { p_group_id: groupId }],
       ["leave_group", { p_group_id: groupId }],
       ["answer_meeting", { p_group_id: groupId, p_meeting_id: meetingId, p_answer: "yes" }],
       ["agree_to_names", { p_group_id: groupId, p_real_name: "Eve Lee" }],
@@ -151,6 +172,12 @@ describe("an outsider", () => {
       ["pause_chat", { p_class_id: course.id, p_minutes: 60 }],
       ["set_class_chat", { p_class_id: course.id, p_on: false }],
       ["replace_link", { p_class_id: course.id }],
+      ["ask_to_help", { p_class_id: course.id, p_identity_id: seat }],
+      ["answer_help_request", { p_class_id: course.id, p_identity_id: seat, p_accept: true }],
+      ["remove_helper", { p_class_id: course.id, p_identity_id: seat }],
+      ["invite_teacher", { p_class_id: course.id, p_email: "eve@unc.edu" }],
+      ["cancel_invitation", { p_class_id: course.id, p_invitation_id: seat }],
+      ["remove_teacher", { p_class_id: course.id, p_identity_id: seat }],
       ["save_class_details", { p_class_id: course.id, p_name: "Mine now", p_room: null, p_meets: null, p_endings: ["duke.edu"], p_places: ["Here"] }],
     ];
     // A new function has to be added to one of the two lists.
@@ -162,7 +189,7 @@ describe("an outsider", () => {
         expect([name, refusal.code]).toEqual([name, "RM404"]);
         await expectNoSecrets(refusal.everything, outsiders);
       }
-      expect(await db.call(who, "am_in_class", { p_class_id: course.id })).toBe(false);
+      expect(await db.call(who, "am_student_in", { p_class_id: course.id })).toBe(false);
       expect(JSON.stringify(await db.call(who, "my_classes"))).not.toContain(course.id);
       const { link } = await course.see(course.owner);
       expect((await db.call<{ joinedId: string | null }>(who, "look_up_class", { p_link: link })).joinedId).toBeNull();
@@ -224,7 +251,15 @@ describe("a classmate", () => {
       expect((await refusalOf(course.read(who, groupId))).code).toBe("RM404");
       expect((await refusalOf(db.call(who, "get_message", { p_message_id: messageId }))).code).toBe("RM404");
       expect((await refusalOf(course.say(who, "Let me in", groupId))).code).toBe("RM404");
-      expect(JSON.stringify(await course.see(who))).not.toContain(groupId);
+      // It is on the list of open groups, which says nothing about who is in it.
+      const seen = await course.see(who);
+      expect(seen.groups).toEqual([]);
+      expect(seen.openGroups).toMatchObject([{ id: groupId, taken: 3 }]);
+      for (const member of [a, b, c]) {
+        const { id, name } = (await course.see(member)).me;
+        expect(JSON.stringify(seen)).not.toContain(id);
+        expect(JSON.stringify(seen)).not.toContain(name);
+      }
       expect(JSON.stringify(await course.read(who))).not.toContain("three of us");
     }
     // Not even whoever looks after the class can remove it, unless it is reported.
@@ -246,7 +281,7 @@ describe("a classmate", () => {
     expect(await course.see(d)).toEqual(before);
     expect(await db.takeEvents()).toEqual([]);
     expect(JSON.stringify(await db.callAsServer("current_topics", { p_class_id: course.id }))).toBe(
-      JSON.stringify([{ id: topicId, lost: null, label: "osmosis" }]),
+      JSON.stringify([{ id: topicId, lost: null, label: "osmosis", likeness: null }]),
     );
 
     await course.tap(c, "lost", topicId);
@@ -328,18 +363,9 @@ describe("a classmate", () => {
   it("can't find out that two names belong to one person by blocking or muting", async () => {
     const course = await TestClass.make(db, 2);
     const [a, b] = course.students as [Student, Student];
-    // Switching names comes later, so give this student a second one by hand.
-    const nickname = (await course.see(b)).me.id;
-    const [second] = await db.rows<{ id: string }>(
-      `with old as (update rowmate.identities set is_current = false where id = $1 returning class_id, account_id)
-       select class_id, account_id from old`,
-      [nickname],
-    ).then(([old]) =>
-      db.rows<{ id: string }>(
-        "insert into rowmate.identities (class_id, account_id, kind, name) values ($1, $2, 'real', 'Bea Example') returning id",
-        [(old as Record<string, string>).class_id, (old as Record<string, string>).account_id],
-      ),
-    );
+    const nickname = await course.nameOf(b);
+    await course.switchName(b, "Bea Example");
+    const realName = await course.nameOf(b);
     await course.say(b, "Posting under my real name");
 
     await db.call(a, "block_person", { p_class_id: course.id, p_identity_id: nickname });
@@ -349,11 +375,9 @@ describe("a classmate", () => {
 
     const mute = (id: string) => db.call(course.owner, "mute_person", { p_class_id: course.id, p_identity_id: id });
     // Muting the second name works and is logged just like the first.
-    expect(await mute(nickname)).toEqual(await mute(second!.id));
-    const settings = await db.call<{ muted: { id: string }[]; log: { action: string }[] }>(
-      course.owner, "get_class_settings", { p_class_id: course.id },
-    );
-    expect(settings.muted.map(({ id }) => id)).toEqual([nickname, second!.id]);
+    expect(await mute(nickname)).toEqual(await mute(realName));
+    const settings = await course.settings();
+    expect(settings.muted.map(({ id }) => id)).toEqual([nickname, realName]);
     expect(settings.log.map(({ action }) => action)).toEqual(["mute", "mute"]);
     await expectNoSecrets(settings);
     await db.passSeconds();
