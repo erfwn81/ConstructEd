@@ -157,7 +157,7 @@ Every page is a finished file, so Cloudflare serves them without running any cod
 2. Keep the name `rowmate`. It has to match the one in `wrangler.jsonc`.
 3. Set the build command to `npm run build` and the deploy command to `npx wrangler deploy`.
 4. For real classes, add the two variables from above as **build** variables. For the demo alone, skip this.
-5. Choose **Deploy**. From then on, every push to `main` puts the new version online. If you change a variable, deploy again, because the values are built into the pages.
+5. Choose **Deploy**. From then on, every push to `main` puts the new version online, and every other branch gets a test address of its own. If you change a variable, deploy again, because the values are built into the pages.
 6. If you turned on the two emails, set `APP_URL` in Supabase to the address that Cloudflare gave you.
 
 To send a version from your Mac instead, run `npx wrangler login` once and then `npm run deploy`. It uses the values in your `.env.local`.
