@@ -80,7 +80,7 @@ begin
   if not exists (select from rowmate.identities where id = p_identity_id and class_id = p_class_id) then
     perform rowmate.refuse('That person isn''t in this class.');
   end if;
-  return jsonb_build_object(
+  return rowmate.identity_json(p_identity_id) || jsonb_build_object(
     'tags', case when v_me.role = 'teacher' then '{}' else rowmate.shown_tags(p_identity_id) end,
     -- Only the owner is told who was asked to help, and who said yes.
     'helping', case when v_me.role = 'owner' then (

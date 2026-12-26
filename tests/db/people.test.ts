@@ -17,9 +17,11 @@ describe("a helper", () => {
     const message = await course.say(b, "Rude words");
     await expect(db.call(b, "ask_to_help", about)).rejects.toThrow(/Only the person who made/);
 
-    await db.takeEvents();
+    const both = [course.owner, a].map(({ userId }) => `person:${userId}`).sort();
+    const told = async () => (await db.takeEvents()).map(({ topic }) => topic).sort();
+    await told();
     await db.call(course.owner, "ask_to_help", about);
-    expect(await db.takeEvents()).toEqual([{ topic: `person:${a.userId}`, event: "class", payload: {} }]);
+    expect(await told()).toEqual(both);
     expect(await course.see(a)).toMatchObject({ helping: [{ id: about.p_identity_id, accepted: false }], reportsToReview: null });
     await expect(db.call(a, "delete_message", { p_message_id: message })).rejects.toThrow(/Only the person who looks after/);
     await expect(course.settings(a)).rejects.toThrow(/Only the person who looks after/);
@@ -27,6 +29,7 @@ describe("a helper", () => {
     await expect(db.call(b, "answer_help_request", { ...about, p_accept: true })).rejects.toThrow(/Nobody is asking you/);
 
     await db.call(a, "answer_help_request", { ...about, p_accept: true });
+    expect(await told()).toEqual(both);
     expect(await course.see(a)).toMatchObject({ helping: [{ accepted: true }], reportsToReview: 0 });
     await db.call(a, "delete_message", { p_message_id: message });
     await db.call(a, "pause_chat", { p_class_id: course.id, p_minutes: 5 });
@@ -41,18 +44,22 @@ describe("a helper", () => {
     await course.addHelper(helper);
     const theirs = await course.say(author, "Something unkind");
     const own = await course.say(helper, "The helper is unkind");
+    const both = [course.owner, helper].map(({ userId }) => ({ topic: `person:${userId}`, event: "class", payload: {} }));
     await db.takeEvents();
     await db.call(readers[0]!, "report_message", { p_message_id: theirs, p_reason: "mean" });
-    expect((await db.takeEvents()).map(({ topic }) => topic).sort()).toEqual(
-      [course.owner, helper].map(({ userId }) => `person:${userId}`).sort(),
-    );
+    const events = await db.takeEvents();
+    expect(events).toHaveLength(2);
+    expect(events).toEqual(expect.arrayContaining(both));
     await db.call(readers[0]!, "report_message", { p_message_id: own, p_reason: "mean" });
     expect((await course.settings(helper)).reports).toMatchObject([{ messageId: theirs }]);
     expect((await course.settings()).reports).toHaveLength(2);
     await expect(db.call(helper, "review_message", { p_message_id: own, p_keep: true })).rejects.toThrow(/Nobody can act/);
     await expect(db.call(helper, "delete_message", { p_message_id: own })).rejects.toThrow(/their own messages/);
+    await db.takeEvents();
     await db.call(helper, "review_message", { p_message_id: theirs, p_keep: false });
     expect((await course.read(readers[1]!))[0]!.state).toBe("removed");
+    // The owner sees right away that it is settled.
+    expect(await db.takeEvents()).toEqual(expect.arrayContaining(both));
   });
 
   it("can't do what only the owner can, or see the owner's part of the settings", async () => {
@@ -103,7 +110,7 @@ describe("a helper", () => {
     ]);
     // The name is there because it was muted, and nothing says whose it is.
     expect(log.filter(({ about }) => about === name)).toHaveLength(2);
-    expect(await db.call(helper, "get_person", about)).toEqual({ tags: [], helping: null });
+    expect(await db.call(helper, "get_person", about)).toMatchObject({ id: about.p_identity_id, tags: [], helping: null });
   });
 
   it("can't lift their own mute, under any of their names", async () => {
@@ -195,7 +202,8 @@ describe("a teacher", () => {
     const course = await TestClass.make(db, 0);
     const invite = (email: string) => db.call(course.owner, "invite_teacher", { p_class_id: course.id, p_email: email });
     await expect(invite("lee")).rejects.toThrow(/typo/);
-    for (const email of ["lee@duke.edu", "lee@gmail.com", "lee@notunc.edu"]) {
+    await expect(invite("lee@gmail.com")).rejects.toThrow(/Use their school email/);
+    for (const email of ["lee@duke.edu", "lee@notunc.edu"]) {
       await expect(invite(email)).rejects.toThrow(/Teachers need a school address/);
     }
     const link = await course.invite("kim@unc.edu");
@@ -258,7 +266,7 @@ describe("a teacher", () => {
     expect((await course.see(a)).course.people).toBe(7);
     expect(JSON.stringify(seen)).not.toMatch(/photosynthesis|topic /);
     expect(await db.call(d, "get_person", { p_class_id: course.id, p_identity_id: await course.nameOf(e) })).toMatchObject({ tags: ["Commuter"] });
-    expect(await db.call(teacher, "get_person", { p_class_id: course.id, p_identity_id: await course.nameOf(e) })).toEqual({ tags: [], helping: null });
+    expect(await db.call(teacher, "get_person", { p_class_id: course.id, p_identity_id: await course.nameOf(e) })).toMatchObject({ tags: [], helping: null });
     // The Edge Functions ask this first, so a teacher can't use them to read topics.
     expect(await db.call(teacher, "am_student_in", { p_class_id: course.id })).toBe(false);
 
@@ -356,7 +364,7 @@ describe("switching to a real name", () => {
     const groupId = await course.openGroup([me, b, c]);
     await course.say(me, "Hello group", groupId);
     for (const who of [me, d, watcher]) await db.call(who, "save_tags", { p_class_id: course.id, p_tags: ["Transfer"], p_major: null });
-    const nickname = await course.nameOf(me);
+    const { id: nickname, name } = (await course.see(me)).me;
 
     const look = async () => ({
       watcher: await course.see(watcher),
@@ -373,7 +381,7 @@ describe("switching to a real name", () => {
     // Not one thing looks different to anyone else, and no live event says that something happened.
     expect(await look()).toEqual(before);
     expect(await db.takeEvents()).toEqual([]);
-    expect(before.person).toEqual({ tags: ["Transfer"], helping: null });
+    expect(before.person).toEqual({ id: nickname, name, kind: "nickname", tags: ["Transfer"], helping: null });
 
     await course.say(me, "Written as Mia");
     expect((await course.read(watcher)).map(({ author, text }) => [author.id === nickname, text])).toEqual([
@@ -437,9 +445,10 @@ describe("tags", () => {
     expect(await tagsOf(course, names[0]!)).toEqual([]);
     expect((await course.see(a)).me.tags).toEqual(["biology", "Commuter", "Night owl"]);
     // Nobody can tell that a nickname has tags they can't see.
-    expect(await db.call(b, "get_person", { p_class_id: course.id, p_identity_id: names[0] })).toEqual(
-      await db.call(b, "get_person", { p_class_id: course.id, p_identity_id: names[2] }),
-    );
+    const about = async (id: string) => ({
+      ...(await db.call<object>(b, "get_person", { p_class_id: course.id, p_identity_id: id })), id: null, name: null,
+    });
+    expect(await about(names[0]!)).toEqual(await about(names[2]!));
   });
 
   it("don't give anyone away by how they spell their major", async () => {

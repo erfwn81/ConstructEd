@@ -174,6 +174,8 @@ as $$
   select coalesce(jsonb_agg(jsonb_build_object(
     'id', c.id,
     'person', rowmate.identity_json(other.identity_id),
+    -- This person's own name in it, which may be one from before they switched.
+    'as', rowmate.identity_json(mine.identity_id),
     -- waiting: they haven't said yes. request: it is this person's turn to.
     'status', case
       when c.accepted_at is not null then 'open'

@@ -37,8 +37,17 @@ as $$
   )
 $$;
 
+-- Everyone who looks after a class.
+create function rowmate.tell_who_looks_after(p_class_id uuid) returns void
+language sql set search_path = ''
+as $$
+  select rowmate.tell_person(a.id, 'class') from rowmate.accounts_in_class as a
+  where a.class_id = p_class_id and rowmate.looks_after(a)
+$$;
+
 -- The log names a helper the way the owner knows them, and says no name for
--- the owner: a helper may not know who that is.
+-- the owner: a helper may not know who that is. Whoever else looks after the
+-- class hears that there is something new in it.
 create or replace function rowmate.log_action(
   p_me rowmate.accounts_in_class, p_action text,
   p_identity_id uuid default null, p_message_id uuid default null, p_detail text default null
@@ -52,15 +61,8 @@ as $$
       select identity_id from rowmate.helpers
       where account_id = (p_me).id and accepted_at is not null order by accepted_at limit 1
     )
-  )
-$$;
-
--- Everyone who looks after a class.
-create function rowmate.tell_who_looks_after(p_class_id uuid) returns void
-language sql set search_path = ''
-as $$
-  select rowmate.tell_person(a.id, 'class') from rowmate.accounts_in_class as a
-  where a.class_id = p_class_id and rowmate.looks_after(a)
+  );
+  select rowmate.tell_who_looks_after((p_me).class_id);
 $$;
 
 -- ---------------------------------------------------------------------------
@@ -109,8 +111,7 @@ begin
   if not found then
     perform rowmate.refuse('Nobody is asking you to help any more.');
   end if;
-  perform rowmate.tell_person(id, 'class') from rowmate.accounts_in_class
-  where class_id = p_class_id and role = 'owner';
+  perform rowmate.tell_who_looks_after(p_class_id);
 end
 $$;
 
@@ -168,6 +169,8 @@ declare
 begin
   if v_host is null or v_host !~ '^[^\s@]+\.[^\s@]+$' or v_email ~ '\s' or char_length(v_email) > 200 then
     perform rowmate.refuse('That doesn''t look like an email address. Check it for a typo.');
+  elsif rowmate.is_public_provider(v_host) then
+    perform rowmate.refuse('Use their school email. An address at ' || v_host || ' can''t join a class.');
   elsif rowmate.address_problem(v_host, p_class_id) is not null then
     perform rowmate.refuse(
       'Teachers need a school address that this class is open to. Add ' || v_host || ' to the email endings first.'

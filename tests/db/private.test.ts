@@ -236,6 +236,12 @@ describe("private chats and names", () => {
       ["request", "Ann Example"],
       ["open", (await course.read(b, first))[0]!.author.name],
     ]);
+    // Only the one person who knows sees under which name they are in each chat.
+    expect((await chatsOf(course, a)).map(({ id, as }) => [id, as.id])).toEqual([
+      [second, await course.nameOf(a)],
+      [first, nickname],
+    ]);
+    expect((await chatsOf(course, b)).map(({ as }) => as.id)).toEqual([await course.nameOf(b), await course.nameOf(b)]);
   });
 });
 

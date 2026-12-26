@@ -188,7 +188,9 @@ export interface Snapshot {
     id: string; topic: string | null; taken: number; sharedTimes: string[]; someoneGetsIt: boolean;
     meets: { date: string; time: string } | null;
   }[];
-  privateChats: { id: string; person: { id: string; name: string }; status: string; isNew: boolean; lastAt: number }[];
+  privateChats: {
+    id: string; person: { id: string; name: string }; as: { id: string; name: string }; status: string; isNew: boolean; lastAt: number;
+  }[];
   helping: { id: string; name: string; accepted: boolean }[];
   blocked: { id: string; name: string }[];
 }
