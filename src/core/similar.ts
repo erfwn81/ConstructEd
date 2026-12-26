@@ -41,6 +41,30 @@ export function findSimilar<T extends Wording>(
     .map(({ wording }) => wording);
 }
 
+/**
+ * How alike two texts have to be in the gte-small model's numbers. Everything
+ * scores high there: unrelated topics of one class still reach 0.8. Both limits
+ * come from 80 made-up phrases for 7 classes. They find 34 of the 48 that mean
+ * the same as a topic, where words alone find 2, and suggest something for 3 of
+ * the 32 that mean something else.
+ */
+const ALIKE = 0.825;
+const CLOSE_TO_THE_BEST = 0.03;
+
+/** The same list, topped up with topics that mean the same in other words. */
+export function findAlike<T extends Wording & { likeness: number | null }>(
+  text: string,
+  topics: readonly T[],
+  limit: number = MOST_SUGGESTIONS,
+): T[] {
+  const byWords = findSimilar(text, topics, limit);
+  const enough = Math.max(ALIKE, ...topics.map((topic) => (topic.likeness ?? 0) - CLOSE_TO_THE_BEST));
+  const byMeaning = topics
+    .filter((topic) => !byWords.includes(topic) && topic.likeness !== null && topic.likeness >= enough)
+    .sort((a, b) => b.likeness! - a.likeness!);
+  return [...byWords, ...byMeaning].slice(0, limit);
+}
+
 /** From 0 (nothing in common) to 1 (the same words). */
 export function similarity(a: string, b: string): number {
   const left = words(a);

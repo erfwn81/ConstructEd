@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findSimilar, similarity, type Wording } from "./similar.ts";
+import { findAlike, findSimilar, similarity, type Wording } from "./similar.ts";
 
 const written: Wording[] = [
   { id: "1", label: "osmosis", alsoWritten: ["which way water moves across a membrane", "hypertonic and hypotonic"] },
@@ -48,5 +48,33 @@ describe("finding similar wording", () => {
 
   it("scores the same both ways round", () => {
     expect(similarity("cell membrane", "membrane")).toBeCloseTo(similarity("membrane", "cell membrane"));
+  });
+});
+
+describe("finding the same meaning", () => {
+  const topics = (likenesses: Record<string, number | null>) =>
+    Object.entries(likenesses).map(([label, likeness]) => ({ id: label, label, likeness }));
+  const found = (text: string, likenesses: Record<string, number | null>) =>
+    findAlike(text, topics(likenesses)).map(({ label }) => label);
+
+  it("puts matching words first, and fills up with the same meaning", () => {
+    expect(found("osmosis", { "why water moves": 0.93, osmosis: 0.9, "mitosis vs meiosis": 0.86 })).toEqual([
+      "osmosis",
+      "why water moves",
+    ]);
+  });
+
+  it("leaves out what is only a little alike, or far behind the best", () => {
+    expect(found("tonicity", { osmosis: 0.82, enzymes: 0.8 })).toEqual([]);
+    expect(found("tonicity", { osmosis: 0.825 })).toEqual(["osmosis"]);
+    expect(found("tonicity", { osmosis: 0.9, "why water moves": 0.88, enzymes: 0.85 })).toEqual(["osmosis", "why water moves"]);
+  });
+
+  it("still goes by words for topics that nobody has worked out yet", () => {
+    expect(found("osmosis", { osmosis: null, enzymes: null })).toEqual(["osmosis"]);
+  });
+
+  it("never suggests more than three, or one twice", () => {
+    expect(found("osmosis", { osmosis: 0.95, a: 0.94, b: 0.94, c: 0.94 })).toEqual(["osmosis", "a", "b"]);
   });
 });
