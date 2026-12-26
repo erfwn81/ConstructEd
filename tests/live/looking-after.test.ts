@@ -69,6 +69,8 @@ test("reports, a mute, a pause and closing the chat reach everyone at once", asy
     await owner.page.getByRole("button", { name: "Replace the link" }).click();
     await owner.page.getByRole("dialog").getByRole("button", { name: "Replace the link" }).click();
     await expect(owner.page.getByRole("textbox", { name: "Class link" })).not.toHaveValue(link);
+    // The browser drops whatever is typed behind a window that is still open.
+    await expect(owner.page.getByRole("dialog")).toHaveCount(0);
     await owner.page.getByRole("textbox", { name: "Class name" }).fill("Chemistry 103");
     await owner.page.getByRole("textbox", { name: "Email endings that can join" }).fill("unc.edu\ngmail.com");
     await owner.page.getByRole("button", { name: "Save the details" }).click();

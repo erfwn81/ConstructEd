@@ -1,4 +1,21 @@
-import { Classmate, expect, expectAccessible, joinClass, makeClass, send, test } from "./helpers.ts";
+import { Classmate, expect, expectAccessible, joinClass, makeClass, openDoor, send, test } from "./helpers.ts";
+
+test("someone who was a moment too late gets another nickname", async ({ newStudent }) => {
+  const [owner, late] = await Promise.all([newStudent(), newStudent()]);
+  const link = await makeClass(owner, "Economics 101");
+  const { page } = late;
+  const nickname = await openDoor(late, link);
+  await Classmate.join(link, nickname);
+  const choice = page.getByRole("radio", { name: nickname });
+  await expect(choice).toBeChecked();
+  await page.getByRole("button", { name: "Join the class" }).click();
+  await expect(page.getByText("Someone just took that nickname. Here's another one.")).toBeVisible();
+  await expect(choice).toHaveCount(0);
+  await page.getByRole("button", { name: "Join the class" }).click();
+  const box = page.getByRole("textbox", { name: /^Write as/ });
+  await expect(box).toBeVisible();
+  await expect(box).not.toHaveAttribute("placeholder", `Write as ${nickname}`);
+});
 
 test("private messages start with one message and a yes", async ({ newStudent }) => {
   const [writer, reader] = await Promise.all([newStudent(), newStudent()]);

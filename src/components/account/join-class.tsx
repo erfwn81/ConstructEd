@@ -169,9 +169,11 @@ function TakeASeat({ link }: { link: string }) {
   return (
     <form
       noValidate
-      onSubmit={(event) => {
+      onSubmit={async (event) => {
         event.preventDefault();
-        if (!busy) void join(names.asArguments());
+        if (busy || (await join(names.asArguments()))) return;
+        // When a whole class joins at once, someone else may have this nickname by now.
+        if (names.kind === "nickname") names.shuffle();
       }}
     >
       <NamePicker names={names} />

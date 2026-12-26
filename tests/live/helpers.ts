@@ -81,16 +81,27 @@ export async function makeClass(owner: Student, name: string): Promise<string> {
   return link;
 }
 
-/** Joins with the nickname that is offered, and returns it. */
-export async function joinClass(student: Student, link: string): Promise<string> {
+/** Goes up to the last step of joining, and returns the nickname that is offered. */
+export async function openDoor(student: Student, link: string): Promise<string> {
   const { page } = student;
   await page.goto(link);
   await signIn(student);
-  await expect(page.getByRole("radio", { name: /A nickname/ })).toBeChecked();
+  const choice = page.getByRole("radio", { name: /A nickname/ });
+  await expect(choice).toBeChecked();
   await expect(page.getByText("Finding a nickname")).toBeHidden();
-  await page.getByRole("button", { name: "Join the class" }).click();
+  return (await page.locator("label").filter({ has: choice }).innerText()).split("\n")[0]!;
+}
+
+/** Joins with the nickname that is offered, and returns it. */
+export async function joinClass(student: Student, link: string): Promise<string> {
+  const { page } = student;
+  await openDoor(student, link);
   const box = page.getByRole("textbox", { name: /^Write as/ });
-  await expect(box).toBeVisible();
+  // Two people who join at the same moment can be offered the same nickname. Then the app offers another.
+  await expect(async () => {
+    if (!(await box.isVisible())) await page.getByRole("button", { name: "Join the class" }).click({ timeout: 1000 });
+    await expect(box).toBeVisible({ timeout: 4000 });
+  }).toPass();
   return (await box.getAttribute("placeholder"))!.replace("Write as ", "");
 }
 
@@ -113,7 +124,8 @@ export class Classmate {
     this.classId = classId;
   }
 
-  static async join(link: string): Promise<Classmate> {
+  /** Joins with this nickname, or with the ones that the server offers until one is free. */
+  static async join(link: string, nickname?: string): Promise<Classmate> {
     const client = createClient(API_URL!, PUBLISHABLE_KEY!, { auth: { persistSession: false } });
     const email = newEmail();
     const after = Date.now() - 1000;
@@ -122,10 +134,12 @@ export class Classmate {
     const signedIn = await client.auth.verifyOtp({ email, token: await readCode(email, after), type: "email" });
     if (signedIn.error) throw signedIn.error;
     const code = new URL(link).searchParams.get("class");
-    const { data: name } = await client.rpc("suggest_nickname", { p_link: code });
-    const joined = await client.rpc("join_class", { p_link: code, p_kind: "nickname", p_shown_name: name });
-    if (joined.error) throw joined.error;
-    return new Classmate(client, joined.data as string);
+    for (;;) {
+      const name = nickname ?? (await client.rpc("suggest_nickname", { p_link: code })).data;
+      const { data, error } = await client.rpc("join_class", { p_link: code, p_kind: "nickname", p_shown_name: name });
+      if (!error) return new Classmate(client, data as string);
+      if (nickname || !error.message.includes("just took that nickname")) throw error;
+    }
   }
 
   async call<T = unknown>(name: string, args: Record<string, unknown>): Promise<T> {

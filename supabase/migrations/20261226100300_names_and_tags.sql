@@ -1,6 +1,38 @@
 -- What one person can set about themselves: a real name in place of the
 -- nickname, and tags.
 
+-- Only the last refusal has new words. When a whole class joins at once, two
+-- people can be offered the same nickname, and the app now shows the slower one
+-- another.
+create or replace function rowmate.add_identity(p_me rowmate.accounts_in_class, p_kind text, p_name text) returns uuid
+language plpgsql set search_path = ''
+as $$
+declare
+  v_id uuid;
+  v_name text;
+begin
+  if p_kind = 'nickname' then
+    if p_name is null or not rowmate.is_nickname(p_name) then
+      perform rowmate.refuse('Pick one of the nicknames we suggest, or type your real name.');
+    end if;
+    v_name := btrim(p_name);
+  elsif p_kind = 'real' then
+    v_name := rowmate.check_real_name(p_name);
+  else
+    perform rowmate.refuse('Choose a nickname or your real name.');
+  end if;
+
+  insert into rowmate.identities (class_id, account_id, kind, name)
+  values ((p_me).class_id, (p_me).id, p_kind, v_name)
+  on conflict do nothing
+  returning id into v_id;
+  if v_id is null then
+    perform rowmate.refuse('Someone just took that nickname. Here''s another one.');
+  end if;
+  return v_id;
+end
+$$;
+
 -- One way only. Messages, groups, tags and private chats stay with the
 -- nickname, and nobody is told: not with a live event, and not by a number
 -- that changes.
