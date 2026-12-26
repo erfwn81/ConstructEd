@@ -22,7 +22,7 @@ next-env.d.ts
 /supabase/.branches
 
 # hosting, keys and files that belong to one computer
-.vercel
+.wrangler
 *.pem
 *.key
 .DS_Store

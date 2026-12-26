@@ -111,7 +111,7 @@ To be two students at once, open the class link in a private window. `npx supaba
 
 4. **Close public channels.** Under [Realtime, Settings](https://supabase.com/dashboard/project/_/realtime/settings), turn off "Allow public access to channels". Rowmate only uses private ones.
 
-5. **Connect the app.** Put the two values below in `.env.local` for your Mac, and in Vercel for everyone else.
+5. **Connect the app.** Put the two values below in `.env.local` for your Mac, and in Cloudflare for everyone else.
 
 A free project pauses after a week without use. You can wake it up in the Supabase dashboard.
 
@@ -128,11 +128,17 @@ Neither is a secret. They end up in the browser, and all they open is a set of f
 
 The email settings for milestone 3 will be listed here too.
 
-## Put it on Vercel
+## Put it on Cloudflare
 
-1. In Vercel, choose **Add New > Project** and import this repo. Vercel finds Next.js by itself, so keep every setting.
-2. For real classes, add the two variables from above under **Environment Variables**. For the demo alone, skip this.
-3. Choose **Deploy**. If you add or change a variable later, deploy again, because the values are built into the pages.
+Every page is a finished file, so Cloudflare serves them without running any code. Those requests are free.
+
+1. In the [Cloudflare dashboard](https://dash.cloudflare.com/?to=/:account/workers-and-pages/create), choose **Connect GitHub** and pick this repo.
+2. Keep the name `rowmate`. It has to match the one in `wrangler.jsonc`.
+3. Set the build command to `npm run build` and the deploy command to `npx wrangler deploy`.
+4. For real classes, add the two variables from above as **build** variables. For the demo alone, skip this.
+5. Choose **Deploy**. From then on, every push to `main` puts the new version online. If you change a variable, deploy again, because the values are built into the pages.
+
+To send a version from your Mac instead, run `npx wrangler login` once and then `npm run deploy`. It uses the values in your `.env.local`.
 
 ## Tests
 
@@ -213,6 +219,8 @@ tests/
   class-data/            Real classes without a browser, on the real database code
   e2e/                   The demo, played in a real browser
   live/                  Real classes, with several students in real browsers
+scripts/                 The security headers, and the file that tells Cloudflare to send them
+wrangler.jsonc           Cloudflare settings
 .github/workflows/       Runs the checks on every pull request
 ```
 
@@ -336,7 +344,7 @@ These fill gaps in the plan. Each is the simplest choice that fits.
 
 ## Known limits
 
-- Rowmate hasn't been on Vercel or on a hosted Supabase project yet. Real classes were tested with the copy of Supabase that runs on a computer.
+- Real classes were tested with the copy of Supabase that runs on a computer, and not yet by several students on the hosted one.
 - A nickname is not perfect anonymity. The server can link it to a school email, and the app's privacy page says so.
 - A student with two different school mailboxes can join a class twice.
 - There's no button yet to leave a class, or to delete a class or an account. Whoever runs the Supabase project can do both, as described [at the end of the server page](supabase/README.md#changing-it).

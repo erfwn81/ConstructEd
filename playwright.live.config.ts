@@ -32,7 +32,7 @@ export default defineConfig({
     { name: "laptop", use: { viewport: { width: 1366, height: 768 } } },
   ],
   webServer: {
-    command: `npm run build && npm run start -- -p ${PORT}`,
+    command: `npm run build && npm run start -- --port ${PORT}`,
     url: `http://localhost:${PORT}`,
     env: { NEXT_PUBLIC_SUPABASE_URL: API_URL!, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: PUBLISHABLE_KEY! },
     reuseExistingServer: false,
