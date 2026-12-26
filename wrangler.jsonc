@@ -7,5 +7,7 @@
   "assets": {
     "directory": "./out",
     "not_found_handling": "404-page"
-  }
+  },
+  // Branches other than main get a test address each. That needs this block, even an empty one.
+  "previews": {}
 }
