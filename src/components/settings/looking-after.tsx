@@ -1,10 +1,8 @@
 "use client";
 
-import Link from "next/link";
-import { useCallback, useState, type ReactNode } from "react";
+import { useState } from "react";
+import { useClassData, useClassSnapshot } from "@/data/class-data-context.tsx";
 import { wordsFor } from "@/data/live/supabase.ts";
-import { useLoad } from "@/data/live/use-load.ts";
-import { useClassData, useClassLinks, useClassSnapshot } from "@/data/class-data-context.tsx";
 import type {
   ClassDetails,
   ClassSettings,
@@ -12,118 +10,34 @@ import type {
   LoggedAction,
   LookingAfter,
   Outcome,
+  OwnerSettings,
   ReportedMessage,
   ReportReason,
+  TeacherInvitation,
 } from "@/data/types.ts";
 import { useAction } from "@/data/use-action.ts";
+import { useLoad } from "@/data/use-load.ts";
 import { ClassFields, fromDraft, toDraft } from "../account/class-fields.tsx";
+import { ClassLink, CopyLink } from "../class/share-link.tsx";
 import { Button } from "../ui/button.tsx";
 import { clockText, dayText } from "../ui/clock.ts";
-import { BackIcon } from "../ui/icons.tsx";
-import { useKeepFocus } from "../ui/keep-focus.ts";
 import { SeatMark } from "../ui/seat-mark.tsx";
 import { Problem, Sheet } from "../ui/sheet.tsx";
-import { LinesField } from "../ui/text-field.tsx";
-import { ClassLink } from "./share-link.tsx";
-import { peopleCount } from "./words.ts";
+import { LinesField, TextField } from "../ui/text-field.tsx";
+import { Part, People, Switch } from "./parts.tsx";
 
-/** What each student can set, and everything for whoever looks after the class. */
-export function SettingsScreen() {
-  const data = useClassData();
-  const links = useClassLinks();
-  const { course, me, reportsToReview } = useClassSnapshot();
-  const { lookingAfter } = data;
-
-  return (
-    <main className="surface-deep min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto w-full max-w-2xl px-5 pt-1 pb-6 sm:px-8 lg:pt-6">
-        <Link
-          href={links.class}
-          className="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-full pr-3 pl-1 text-[15px] font-bold hover:underline"
-        >
-          <BackIcon />
-          Class
-        </Link>
-        <h1 className="mt-1 text-3xl leading-tight font-extrabold lg:text-4xl">{course.name}</h1>
-        <p className="mt-1 text-pale">
-          {peopleCount(course.people)}. You&apos;re here as {me.name}.
-        </p>
-      </div>
-      <div className="surface-white min-h-full rounded-t-sheet">
-        <div className="mx-auto max-w-2xl space-y-10 px-5 pt-8 pb-14 sm:px-8">
-          {lookingAfter && reportsToReview !== null && (
-            <LookingAfterTheClass lookingAfter={lookingAfter} reportsToReview={reportsToReview} />
-          )}
-          <BlockedPeople />
-        </div>
-      </div>
-    </main>
-  );
+/** Everything for whoever looks after a real class. Nothing for anyone else. */
+export function LookingAfterTheClass() {
+  const { lookingAfter } = useClassData();
+  const { reportsToReview } = useClassSnapshot();
+  return lookingAfter && reportsToReview !== null && <Loaded lookingAfter={lookingAfter} />;
 }
 
-function Part({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section {...useKeepFocus<HTMLElement>()} aria-label={title} className="focus:outline-none">
-      <h2 className="mb-2 text-2xl leading-tight font-extrabold">{title}</h2>
-      {children}
-    </section>
-  );
-}
-
-function BlockedPeople() {
-  const data = useClassData();
-  const { blocked } = useClassSnapshot();
-  return (
-    <Part title="People you blocked">
-      {blocked.length === 0 ? (
-        <p>Nobody. To block someone, tap the three dots next to their name in a chat.</p>
-      ) : (
-        <People people={blocked} undo="Unblock" onUndo={(id) => data.unblockPerson(id)} />
-      )}
-    </Part>
-  );
-}
-
-function People({
-  people,
-  undo,
-  onUndo,
-}: {
-  people: readonly Identity[];
-  undo: string;
-  onUndo: (id: string) => Promise<Outcome>;
-}) {
-  const { busy, problem, run } = useAction();
-  return (
-    <>
-      <Problem>{problem}</Problem>
-      <ul className="divide-y-2 divide-pale">
-        {people.map(({ id, name, kind }) => (
-          <li key={id} className="flex items-center gap-2 py-2">
-            <SeatMark kind={kind} />
-            <span className="flex-1 font-bold wrap-anywhere">{name}</span>
-            <Button look="outline" disabled={busy} aria-label={`${undo} ${name}`} onClick={() => run(() => onUndo(id))}>
-              {undo}
-            </Button>
-          </li>
-        ))}
-      </ul>
-    </>
-  );
-}
-
-function LookingAfterTheClass({ lookingAfter, reportsToReview }: { lookingAfter: LookingAfter; reportsToReview: number }) {
-  // A new report while this page is open loads it again.
-  const { result: settings, error, reload } = useLoad(lookingAfter.loadSettings, reportsToReview);
-  const { shareLink } = useClassSnapshot();
-  const thenReload = useCallback(
-    async (action: Promise<Outcome>) => {
-      const outcome = await action;
-      reload();
-      return outcome;
-    },
-    [reload],
-  );
+function Loaded({ lookingAfter }: { lookingAfter: LookingAfter }) {
+  // Again after every action here, and when something changes elsewhere, such
+  // as a new report or a helper's answer.
+  const { version } = useClassSnapshot();
+  const { result: settings, error, reload } = useLoad(lookingAfter.loadSettings, version);
 
   if (!settings) {
     if (!error) {
@@ -146,26 +60,195 @@ function LookingAfterTheClass({ lookingAfter, reportsToReview }: { lookingAfter:
     <>
       <Reports
         reports={settings.reports}
-        onReview={(id, keep) => thenReload(lookingAfter.reviewMessage(id, keep))}
-        onMute={(id) => thenReload(lookingAfter.mutePerson(id))}
+        onReview={lookingAfter.reviewMessage}
+        onMute={lookingAfter.mutePerson}
       />
-      <Pause onPause={(minutes) => thenReload(lookingAfter.pauseChat(minutes))} />
-      <ClassChat onSet={(isOn) => thenReload(lookingAfter.setClassChat(isOn))} />
-      <Part title="Class link">
-        <ClassLink link={shareLink ?? ""} />
-        <ReplaceLink onReplace={() => thenReload(lookingAfter.replaceLink())} />
-      </Part>
-      <Details details={settings.details} onSave={(details) => thenReload(lookingAfter.saveDetails(details))} />
+      <Pause onPause={lookingAfter.pauseChat} />
+      {settings.forOwner && <ForOwner settings={settings.forOwner} lookingAfter={lookingAfter} />}
       <Part title="Muted people">
         {settings.muted.length === 0 ? (
           <p>Nobody. To mute someone, tap the three dots next to their name in the class chat.</p>
         ) : (
-          <People people={settings.muted} undo="Unmute" onUndo={(id) => thenReload(lookingAfter.unmutePerson(id))} />
+          <People people={settings.muted} undo="Unmute" onUndo={lookingAfter.unmutePerson} />
         )}
       </Part>
       <Log actions={settings.log} />
     </>
   );
+}
+
+function ForOwner({ settings, lookingAfter }: { settings: OwnerSettings; lookingAfter: LookingAfter }) {
+  const { course, shareLink, chatIsOn } = useClassSnapshot();
+  return (
+    <>
+      <Switch
+        title="Class chat"
+        isOn={chatIsOn}
+        whenOn="It's on. If you turn it off, the buttons and small groups keep working."
+        whenOff="It's off. The buttons and small groups still work. Nothing was deleted, and it comes back when you turn it on."
+        what="class chat"
+        onSet={lookingAfter.setClassChat}
+      />
+      <Part title="Class link">
+        <ClassLink link={shareLink ?? ""} />
+        <ReplaceLink onReplace={lookingAfter.replaceLink} />
+      </Part>
+      <Part title="Helpers">
+        <p className="mb-1">
+          {settings.helpers.length === 0
+            ? "Nobody yet. Up to three classmates can look after the class with you."
+            : "They see reports, and can remove messages, mute people and pause the chat."}{" "}
+          To ask someone, tap the three dots next to their name in the class chat.
+        </p>
+        <People
+          people={settings.helpers.map((helper) => ({
+            ...helper,
+            note: helper.accepted ? "Helps you" : "Asked, no answer yet",
+          }))}
+          undo="Remove"
+          onUndo={lookingAfter.removeHelper}
+        />
+      </Part>
+      <Teachers
+        course={course.name}
+        teachers={settings.teachers}
+        invitations={settings.invitations}
+        onInvite={lookingAfter.inviteTeacher}
+        onCancel={lookingAfter.cancelInvitation}
+        onRemove={lookingAfter.removeTeacher}
+      />
+      <Details details={settings.details} onSave={lookingAfter.saveDetails} />
+    </>
+  );
+}
+
+function Teachers({
+  course,
+  teachers,
+  invitations,
+  onInvite,
+  onCancel,
+  onRemove,
+}: {
+  course: string;
+  teachers: readonly Identity[];
+  invitations: readonly TeacherInvitation[];
+  onInvite: (email: string) => Promise<Outcome>;
+  onCancel: (invitationId: string) => Promise<Outcome>;
+  onRemove: (identityId: string) => Promise<Outcome>;
+}) {
+  const [email, setEmail] = useState("");
+  const [removing, setRemoving] = useState<Identity | null>(null);
+  const invite = useAction();
+  const other = useAction();
+  return (
+    <Part title="Teachers">
+      <p className="mb-4">
+        A teacher reads and writes in the class chat from the moment they join, under their real name with a Teacher
+        label. They never see small groups, private messages or who is behind a nickname.
+      </p>
+      <Problem>{removing ? null : other.problem}</Problem>
+      <ul className="mb-4 divide-y-2 divide-pale empty:hidden">
+        {teachers.map((teacher) => (
+          <li key={teacher.id} className="flex items-center gap-2 py-2">
+            <SeatMark kind="teacher" />
+            <span className="flex-1 font-bold wrap-anywhere">{teacher.name}</span>
+            <Button
+              look="outline"
+              aria-haspopup="dialog"
+              aria-label={`Remove ${teacher.name}`}
+              onClick={() => {
+                other.clearProblem();
+                setRemoving(teacher);
+              }}
+            >
+              Remove
+            </Button>
+          </li>
+        ))}
+        {invitations.map(({ id, email: invited, link }) => (
+          <li key={id} className="py-4">
+            <p className="leading-snug wrap-anywhere">
+              <strong>{invited}</strong> isn&apos;t here yet. Send them this link. It only works for that address.
+            </p>
+            <CopyLink link={link} label={`Invitation for ${invited}`} copied="Copied. Paste it in an email to them." />
+            <div className="flex flex-wrap gap-2">
+              <a
+                href={invitationEmail(invited, course, link)}
+                className="inline-flex min-h-11 items-center rounded-full border-2 border-seat px-5 py-2 leading-tight font-bold text-deep hover:border-deep"
+              >
+                Write the email
+              </a>
+              <Button
+                look="outline"
+                disabled={other.busy}
+                aria-label={`Cancel invitation for ${invited}`}
+                onClick={() => other.run(() => onCancel(id))}
+              >
+                Cancel invitation
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <form
+        noValidate
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (!invite.busy && (await invite.run(() => onInvite(email)))) setEmail("");
+        }}
+      >
+        <TextField
+          label="Invite a teacher"
+          hint="Their school email. You get a link to send them."
+          type="email"
+          autoComplete="off"
+          value={email}
+          onChange={(event) => {
+            setEmail(event.target.value);
+            invite.clearProblem();
+          }}
+        />
+        <div className="mt-3">
+          <Problem>{invite.problem}</Problem>
+          <Button type="submit" look="deep" className="min-h-12" disabled={invite.busy || email.trim() === ""}>
+            Make the invitation
+          </Button>
+        </div>
+      </form>
+      {removing && (
+        <Sheet title={`Remove ${removing.name}?`} onClose={() => setRemoving(null)}>
+          <p className="mb-5">
+            They can&apos;t open the class any more, and everything they wrote in it is deleted. To have them back, make
+            a new invitation.
+          </p>
+          <Problem>{other.problem}</Problem>
+          <Button
+            look="deep"
+            className="min-h-12 w-full"
+            disabled={other.busy}
+            onClick={async () => {
+              if (await other.run(() => onRemove(removing.id))) setRemoving(null);
+            }}
+          >
+            Remove {removing.name}
+          </Button>
+        </Sheet>
+      )}
+    </Part>
+  );
+}
+
+/** Opens the owner's own email program, so an invitation never waits for an email service. */
+function invitationEmail(to: string, course: string, link: string): string {
+  const subject = `The class chat for ${course}`;
+  const body = [
+    "Hello,",
+    `Our class uses Rowmate to chat about ${course}, and I'd like to invite you. Open this link and confirm your school email:`,
+    link,
+    "You'd see what the class writes from the moment you join. The chat says that you joined, and shows your name with a Teacher label. Small study groups and private messages stay with the students.",
+  ].join("\n\n");
+  return `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
 const REASON_WORDS: Record<ReportReason, string> = {
@@ -192,14 +275,15 @@ function Reports({
         <p>Nothing to look at. Three reports hide a message until you decide, so the class is fine without you.</p>
       ) : (
         <ul className="divide-y-2 divide-pale">
-          {reports.map(({ messageId, author, text, sentAt, inGroup, isHidden, reasons }) => (
+          {reports.map(({ messageId, author, text, sentAt, where, isHidden, reasons }) => (
             <li key={messageId} className="py-4 first:pt-1">
               <p className="flex flex-wrap items-center gap-x-2 leading-tight">
                 <SeatMark kind={author.kind} />
                 <span className="font-bold">{author.name}</span>
                 <span className="text-[15px]">
                   {dayText(sentAt)}, {clockText(sentAt)}
-                  {inGroup && ", in a small group"}
+                  {where === "group" && ", in a small group"}
+                  {where === "private" && ", in a private message"}
                 </span>
               </p>
               <p className="mt-1.5 rounded-2xl bg-pale px-4 py-2.5 wrap-anywhere whitespace-pre-wrap">{text}</p>
@@ -207,7 +291,12 @@ function Reports({
                 {Object.entries(reasons)
                   .map(([reason, count]) => `${count} said ${REASON_WORDS[reason as ReportReason]}`)
                   .join(", ")}
-                . {isHidden ? "Hidden from everyone for now." : "Everyone else can still see it."}
+                .{" "}
+                {isHidden
+                  ? "Hidden from everyone for now."
+                  : where === "class"
+                    ? "Everyone else can still see it."
+                    : "The others in that chat can still see it."}
               </p>
               <div className="mt-2.5 flex flex-wrap gap-2">
                 <Button look="deep" disabled={busy} onClick={() => run(() => onReview(messageId, false))}>
@@ -252,24 +341,6 @@ function Pause({ onPause }: { onPause: (minutes: number | null) => Promise<Outco
           </Button>
         )}
       </div>
-    </Part>
-  );
-}
-
-function ClassChat({ onSet }: { onSet: (isOn: boolean) => Promise<Outcome> }) {
-  const { chatIsOn } = useClassSnapshot();
-  const { busy, problem, run } = useAction();
-  return (
-    <Part title="Class chat">
-      <p className="mb-3">
-        {chatIsOn
-          ? "It's on. If you turn it off, the buttons and small groups keep working."
-          : "It's off. The buttons and small groups still work. Nothing was deleted, and it comes back when you turn it on."}
-      </p>
-      <Problem>{problem}</Problem>
-      <Button look={chatIsOn ? "outline" : "deep"} disabled={busy} onClick={() => run(() => onSet(!chatIsOn))}>
-        {chatIsOn ? "Turn class chat off" : "Turn class chat on"}
-      </Button>
     </Part>
   );
 }
@@ -368,6 +439,14 @@ function actionWords({ action, about, detail }: LoggedAction): string {
       return "changed the class details";
     case "take-down-topic":
       return "took down a topic";
+    case "ask-to-help":
+      return `asked ${about} to help`;
+    case "remove-helper":
+      return `removed ${about} as a helper`;
+    case "invite-teacher":
+      return "invited a teacher";
+    case "remove-teacher":
+      return `removed ${detail}, a teacher`;
     default:
       return action;
   }
@@ -377,13 +456,14 @@ function Log({ actions }: { actions: ClassSettings["log"] }) {
   return (
     <Part title="What was done">
       {actions.length === 0 ? (
-        <p>Nothing yet. Everything that you do to look after the class is listed here.</p>
+        <p>Nothing yet. Everything that you and your helpers do to look after the class is listed here.</p>
       ) : (
         <ul className="space-y-2">
           {actions.map((entry) => (
             <li key={entry.id} className="leading-snug">
               <span className="font-bold">
-                {entry.by === "you" ? "You" : entry.by === "owner" ? "The class owner" : "A helper"} {actionWords(entry)}
+                {entry.by === "you" ? "You" : entry.by === "owner" ? "The class owner" : (entry.helper ?? "A helper")}{" "}
+                {actionWords(entry)}
               </span>{" "}
               <span className="text-[15px] text-ink/75">
                 {dayText(entry.at)}, {clockText(entry.at)}

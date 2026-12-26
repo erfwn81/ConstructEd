@@ -8,8 +8,16 @@ import { Button } from "../ui/button.tsx";
 import { clockText, dayText } from "../ui/clock.ts";
 import { CloseIcon, DownIcon, MoreIcon } from "../ui/icons.tsx";
 import { useKeepFocus } from "../ui/keep-focus.ts";
-import { SeatMark } from "../ui/seat-mark.tsx";
+import { SeatMark, TeacherLabel } from "../ui/seat-mark.tsx";
 import { MessageSheet } from "./message-sheet.tsx";
+
+export type ChatPlace = "class" | "group" | "private";
+
+const LABELS: Record<ChatPlace, string> = {
+  class: "Class chat",
+  group: "Group chat",
+  private: "Private messages",
+};
 
 /** Messages from one person within this long share one name line. */
 const SAME_BREATH_MS = 3 * 60_000;
@@ -21,18 +29,21 @@ const NEAR_PX = 80;
  * leaves the page alone while they read further up.
  */
 export function ChatLog({
-  label,
+  where,
   messages,
   names,
   onLoadOlder,
+  onBlocked,
   empty,
 }: {
-  label: string;
+  where: ChatPlace;
   messages: readonly ChatMessage[];
-  /** Real names by identity id, inside a group where everyone agreed to show them. Left out in the class chat. */
+  /** Real names by identity id, inside a group where everyone agreed to show them. */
   names?: ReadonlyMap<string, string>;
   /** Left out when there is nothing older. */
   onLoadOlder?: () => void;
+  /** For a chat that goes away with the person. Otherwise the undo shows right here. */
+  onBlocked?: (person: Identity) => void;
   empty: ReactNode;
 }) {
   const [actingOn, setActingOn] = useState<ChatMessage[] | null>(null);
@@ -90,7 +101,7 @@ export function ChatLog({
           ref={scroller}
           tabIndex={0}
           role="log"
-          aria-label={`${label}, newest last`}
+          aria-label={`${LABELS[where]}, newest last`}
           onScroll={(event) => {
             const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
             atEnd.current = scrollHeight - scrollTop - clientHeight < NEAR_PX;
@@ -126,9 +137,9 @@ export function ChatLog({
         <MessageSheet
           name={names?.get(actingOn[0]!.author.id) ?? actingOn[0]!.author.name}
           messages={actingOn}
-          inGroup={names !== undefined}
+          where={where}
           onClose={() => setActingOn(null)}
-          onBlocked={setJustBlocked}
+          onBlocked={onBlocked ?? setJustBlocked}
         />
       )}
     </div>
@@ -182,6 +193,8 @@ function isNewDay(message: ChatMessage, previous: ChatMessage | undefined): bool
 function continues(message: ChatMessage, previous: ChatMessage | undefined): boolean {
   return (
     previous?.author.id === message.author.id &&
+    previous.state !== "joined" &&
+    message.state !== "joined" &&
     message.sentAt - previous.sentAt < SAME_BREATH_MS &&
     !isNewDay(message, previous)
   );
@@ -213,17 +226,31 @@ function Message({
 }) {
   const sharesNameLine = continues(message, previous);
   const name = realName ?? message.author.name;
+  const day = isNewDay(message, previous) && (
+    <p className="mt-2 mb-3 text-center text-[13px] font-bold text-ink/75">{dayText(message.sentAt)}</p>
+  );
 
+  if (message.state === "joined") {
+    const isTeacher = message.author.kind === "teacher";
+    return (
+      <li className="mt-3">
+        {day}
+        <p className="mx-auto max-w-sm rounded-2xl bg-pale px-4 py-2 text-center text-[15px] leading-snug">
+          <strong>{message.mine ? "You" : isTeacher ? `${name}, a teacher,` : name}</strong> joined
+          {message.mine ? ". You can read what is written from here on." : " and can read what is written from here on."}
+        </p>
+      </li>
+    );
+  }
   return (
     <li className={sharesNameLine ? "" : "mt-3"}>
-      {isNewDay(message, previous) && (
-        <p className="mt-2 mb-3 text-center text-[13px] font-bold text-ink/75">{dayText(message.sentAt)}</p>
-      )}
+      {day}
       <div className={message.mine ? "-mx-2.5 rounded-2xl bg-pale px-2.5 py-1" : ""}>
         {!sharesNameLine && (
           <p className="flex items-center gap-2 leading-tight">
             <SeatMark kind={realName ? "real" : message.author.kind} />
             <span className="font-bold">{message.mine ? `You, as ${name}` : name}</span>
+            {message.author.kind === "teacher" && <TeacherLabel />}
             <time dateTime={new Date(message.sentAt).toISOString()} className="text-[13px] text-ink/75">
               {clockText(message.sentAt)}
             </time>
@@ -232,7 +259,7 @@ function Message({
               <button
                 type="button"
                 aria-haspopup="dialog"
-                aria-label={`Report or block ${name}`}
+                aria-label={`More about ${name}`}
                 onClick={onMore}
                 className="-my-3 -mr-2.5 ml-auto grid size-11 shrink-0 place-items-center rounded-full text-deep -outline-offset-4 hover:bg-pale"
               >

@@ -13,7 +13,10 @@ const LINKS: ClassLinks = {
   class: "/demo",
   // A plain page with the id after "?", so opening a group needs no server.
   group: (groupId) => `/demo/group?id=${encodeURIComponent(groupId)}`,
-  settings: null,
+  privately: (which) =>
+    "/demo/private" +
+    (!which ? "" : "chat" in which ? `?chat=${encodeURIComponent(which.chat)}` : `?to=${encodeURIComponent(which.person)}`),
+  settings: "/demo/settings",
 };
 
 /** Runs the simulated class in this tab and keeps its label on every demo screen. */
@@ -24,26 +27,30 @@ export function DemoFrame({ children }: { children: ReactNode }) {
   const [round, setRound] = useState(0);
   const router = useRouter();
 
-  // Both screens are fetched up front. After that the demo needs no connection.
+  // Every screen is fetched up front. After that the demo needs no connection.
   useEffect(() => {
-    router.prefetch(LINKS.class);
-    router.prefetch(LINKS.group(""));
+    for (const link of [LINKS.class, LINKS.group(""), LINKS.privately(), LINKS.settings]) router.prefetch(link);
   }, [router]);
 
   return (
     <div className="flex h-dvh flex-col">
       <DemoBar>
-        <button
-          type="button"
-          onClick={() => {
-            data.startOver();
-            setRound(round + 1);
-            router.push(LINKS.class);
-          }}
-          className="min-h-11 shrink-0 rounded-full px-3 font-bold text-deep underline underline-offset-4 hover:no-underline"
-        >
-          Start over
-        </button>
+        <div className="flex shrink-0 items-center">
+          <Link href={LINKS.settings} className="flex min-h-11 items-center rounded-full px-2.5 font-bold text-deep hover:underline">
+            Settings
+          </Link>
+          <button
+            type="button"
+            onClick={() => {
+              data.startOver();
+              setRound(round + 1);
+              router.push(LINKS.class);
+            }}
+            className="min-h-11 rounded-full px-2.5 font-bold text-deep hover:underline"
+          >
+            Start over
+          </button>
+        </div>
       </DemoBar>
       <ClassDataProvider data={data} links={LINKS}>
         {/* A new key clears half-typed messages and open sheets too. */}

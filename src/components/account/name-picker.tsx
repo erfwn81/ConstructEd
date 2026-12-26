@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useState, type ReactNode } from "react";
 import { LONGEST_NAME } from "@/core/message-rules.ts";
 import { ask, supabase, wordsFor } from "@/data/live/supabase.ts";
-import { useLoad } from "@/data/live/use-load.ts";
+import { useLoad } from "@/data/use-load.ts";
 import { Button } from "../ui/button.tsx";
 import { CheckIcon } from "../ui/icons.tsx";
 import { TextField } from "../ui/text-field.tsx";

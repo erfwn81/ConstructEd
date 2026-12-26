@@ -10,6 +10,9 @@ import type {
   ClassSnapshot,
   LookingAfter,
   Outcome,
+  OwnerSettings,
+  Person,
+  PrivateChat,
   ReportReason,
   StudyGroup,
   TapKind,
@@ -18,16 +21,23 @@ import type {
 import { listen } from "./listen.ts";
 import { LiveChat, type MessagePage } from "./live-chat.ts";
 import { oneAtATime } from "./one-at-a-time.ts";
-import { ask, NoAnswer, outcomeOf } from "./supabase.ts";
+import { ask, NoAnswer, outcomeOf, Refusal } from "./supabase.ts";
+
+type WithoutMessages<T> = Omit<T, "messages" | "hasOlderMessages">;
 
 /** What get_class answers: everything on the class screen except messages. */
 interface ClassAnswer
-  extends Pick<ClassSnapshot, "me" | "topics" | "firstDay" | "taps" | "suggestion" | "blocked" | "pausedUntil" | "iAmMuted" | "reportsToReview"> {
+  extends Omit<ClassSnapshot, "messages" | "hasOlderMessages" | "groups" | "privateChats" | "chatIsOn" | "shareLink" | "isOnline"> {
   course: ClassSnapshot["course"] & { room: string | null };
-  link: string;
-  role: "owner" | "student";
+  link: string | null;
   chatOn: boolean;
-  groups: Omit<StudyGroup, "messages" | "hasOlderMessages">[];
+  groups: WithoutMessages<StudyGroup>[];
+  privateChats: WithoutMessages<PrivateChat>[];
+}
+
+/** What get_class_settings answers. The name, room and times come with the class itself. */
+interface SettingsAnswer extends Omit<ClassSettings, "forOwner"> {
+  forOwner: (Omit<OwnerSettings, "details"> & Pick<ClassDetails, "endings" | "places">) | null;
 }
 
 /** Live events bring news in a moment. This catches what they don't cover, such as taps that run out. */
@@ -53,9 +63,12 @@ export class LiveClassData implements ClassData {
   readonly #userId: string;
   readonly #listeners = new Set<() => void>();
   readonly #classChat: LiveChat;
-  readonly #groupChats = new Map<string, LiveChat>();
+  /** Chats of groups and private ones, from the first time they were on screen. */
+  readonly #otherChats = new Map<string, LiveChat>();
   readonly #reportedTopics = new Set<string>();
   #answer!: ClassAnswer;
+  /** How many answers there have been. */
+  #version = 0;
   #snapshot!: ClassSnapshot;
   #isOnline = true;
   /** Goes up each time the browser says that its connection dropped or came back. */
@@ -64,6 +77,7 @@ export class LiveClassData implements ClassData {
   /** Channels that are open right now. */
   readonly #joined = new Set<string>();
   #isConnected = false;
+  #whenGone = (): void => {};
   #nextRefresh: ReturnType<typeof setTimeout> | undefined;
   #pauseEnds: ReturnType<typeof setTimeout> | undefined;
   #nextLook: ReturnType<typeof setTimeout> | undefined;
@@ -93,11 +107,19 @@ export class LiveClassData implements ClassData {
 
   // --- Staying up to date --------------------------------------------------
 
-  /** Keeps the class up to date until the returned function is called. */
-  connect = (): (() => void) => {
+  /**
+   * Keeps the class up to date until the returned function is called, or until
+   * the server says that this person isn't in the class any more.
+   */
+  connect = (onGone?: () => void): (() => void) => {
     this.#isConnected = true;
     const onMessage = ({ id }: { id?: string }) => {
       if (id) this.#soon(() => this.#updateMessage(id));
+    };
+    const onChat = ({ id }: { id?: string }) => {
+      void this.#refreshClass();
+      const chat = id && this.#otherChats.get(id);
+      if (chat) void this.#catchUp(chat);
     };
     const stops = [
       this.#listen(`class:${this.#classId}`, {
@@ -107,11 +129,8 @@ export class LiveClassData implements ClassData {
       }),
       this.#listen(`person:${this.#userId}`, {
         class: () => void this.#refreshClass(),
-        group: ({ id }) => {
-          void this.#refreshClass();
-          const chat = id && this.#groupChats.get(id);
-          if (chat) void this.#catchUp(chat);
-        },
+        group: onChat,
+        private: onChat,
         message: onMessage,
       }),
     ];
@@ -133,7 +152,7 @@ export class LiveClassData implements ClassData {
     if (navigator.onLine === false) onOffline();
     this.#planRefresh();
 
-    return () => {
+    const stop = () => {
       this.#isConnected = false;
       this.#joined.clear();
       for (const stop of stops) stop();
@@ -142,6 +161,12 @@ export class LiveClassData implements ClassData {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
+    this.#whenGone = () => {
+      if (!this.#isConnected) return;
+      stop();
+      onGone?.();
+    };
+    return stop;
   };
 
   #listen(channel: string, onEvent: Parameters<typeof listen>[2]): () => void {
@@ -166,8 +191,8 @@ export class LiveClassData implements ClassData {
   }
 
   async #refresh(): Promise<void> {
-    const open = new Set(this.#answer.groups.map((group) => group.id));
-    const chats = [...this.#groupChats].filter(([id]) => open.has(id)).map(([, chat]) => chat);
+    const open = new Set([...this.#answer.groups, ...this.#answer.privateChats].map(({ id }) => id));
+    const chats = [...this.#otherChats].filter(([id]) => open.has(id)).map(([, chat]) => chat);
     await Promise.all([this.#refreshClass(), ...[this.#classChat, ...chats].map((chat) => this.#catchUp(chat))]);
     this.#planRefresh();
     if (Date.now() - this.#lastLookAt > SLOW_MS - FAST_MS) this.#lookForGroups();
@@ -176,6 +201,7 @@ export class LiveClassData implements ClassData {
   readonly #loadClass = oneAtATime(async () => {
     const chatWasOn = this.#answer?.chatOn;
     this.#answer = await this.#ask<ClassAnswer>("get_class");
+    this.#version += 1;
     const { chatOn, pausedUntil } = this.#answer;
     if (chatWasOn !== undefined && chatWasOn !== chatOn) void this.#quietly(this.#classChat.startOver());
     clearTimeout(this.#pauseEnds);
@@ -184,14 +210,19 @@ export class LiveClassData implements ClassData {
     }
   });
 
-  readonly #refreshClass = (): Promise<void> => this.#quietly(this.#loadClass());
+  readonly #refreshClass = (): Promise<void> =>
+    this.#quietly(
+      this.#loadClass().catch((error: unknown) => {
+        if (error instanceof Refusal && error.code === "RM404") this.#whenGone();
+      }),
+    );
 
   #catchUp(chat: LiveChat): Promise<void> {
     return this.#quietly(chat.catchUp());
   }
 
   async #updateMessage(id: string): Promise<void> {
-    const chat = [this.#classChat, ...this.#groupChats.values()].find((each) => each.has(id));
+    const chat = [this.#classChat, ...this.#otherChats.values()].find((each) => each.has(id));
     if (!chat) return;
     await this.#quietly(
       this.#ask<ChatMessage>("get_message", { p_message_id: id }, false).then((message) => chat.replace(message)),
@@ -225,36 +256,30 @@ export class LiveClassData implements ClassData {
     this.#changed();
   }
 
-  #newChat(groupId: string | null): LiveChat {
-    return new LiveChat((args) => this.#ask<MessagePage>("get_messages", { p_group_id: groupId, ...args }));
+  #newChat(chatId: string | null): LiveChat {
+    return new LiveChat((args) => this.#ask<MessagePage>("get_messages", { p_chat_id: chatId, ...args }));
   }
 
   #changed(): void {
     // The first answer is still on its way.
     if (!this.#answer) return;
-    const { course, link, chatOn, groups, me, topics, firstDay, taps, suggestion, blocked, pausedUntil, iAmMuted, reportsToReview } =
-      this.#answer;
+    const { course, link, chatOn, groups, privateChats, ...rest } = this.#answer;
+    const withMessages = <T extends { id: string }>(chat: T) => ({
+      ...chat,
+      messages: this.#otherChats.get(chat.id)?.messages ?? null,
+      hasOlderMessages: this.#otherChats.get(chat.id)?.hasOlder ?? false,
+    });
     this.#snapshot = {
+      ...rest,
       course: { id: course.id, name: course.name, when: course.when, people: course.people },
-      me,
-      topics,
-      firstDay,
-      taps,
       messages: this.#classChat.messages ?? [],
       hasOlderMessages: this.#classChat.hasOlder,
-      suggestion,
-      groups: groups.map((group) => ({
-        ...group,
-        messages: this.#groupChats.get(group.id)?.messages ?? null,
-        hasOlderMessages: this.#groupChats.get(group.id)?.hasOlder ?? false,
-      })),
+      groups: groups.map(withMessages),
+      privateChats: privateChats.map(withMessages),
       chatIsOn: chatOn,
-      pausedUntil,
-      iAmMuted,
-      blocked,
-      shareLink: `${window.location.origin}/join?class=${link}`,
-      reportsToReview,
+      shareLink: link && joinLink(link),
       isOnline: this.#isOnline,
+      version: this.#version,
     };
     for (const listener of this.#listeners) listener();
   }
@@ -269,34 +294,34 @@ export class LiveClassData implements ClassData {
     return outcome;
   }
 
-  sendMessage = (text: string): Promise<Outcome> => this.#send(text, null, this.#classChat);
-
-  sendGroupMessage = (groupId: string, text: string): Promise<Outcome> =>
-    this.#send(text, groupId, this.#chatOf(groupId));
-
-  async #send(text: string, groupId: string | null, chat: LiveChat): Promise<Outcome> {
-    const outcome = await outcomeOf(this.#ask("send_message", { p_text: text, p_group_id: groupId }));
+  sendMessage = async (chatId: string | null, text: string): Promise<Outcome> => {
+    const outcome = await outcomeOf(this.#ask("send_message", { p_text: text, p_chat_id: chatId }));
     // The message comes back with everything that was said just before it.
-    await this.#catchUp(chat);
+    await this.#catchUp(this.#chatOf(chatId));
     // A refusal can be the first sign of a pause or a mute.
     if (!outcome.ok) await this.#refreshClass();
     return outcome;
-  }
+  };
 
-  loadOlderMessages = async (groupId: string | null): Promise<Outcome> => {
-    const outcome = await outcomeOf((groupId === null ? this.#classChat : this.#chatOf(groupId)).loadOlder());
+  loadOlderMessages = async (chatId: string | null): Promise<Outcome> => {
+    const outcome = await outcomeOf(this.#chatOf(chatId).loadOlder());
     this.#changed();
     return outcome;
   };
 
-  openGroupChat = (groupId: string): void => {
-    const group = this.#answer.groups.find(({ id }) => id === groupId);
-    if (group?.status === "open") void this.#catchUp(this.#chatOf(groupId));
+  openChat = (chatId: string): void => {
+    const { groups, privateChats } = this.#answer;
+    const privateChat = privateChats.find(({ id }) => id === chatId);
+    if (privateChat || groups.some(({ id, status }) => id === chatId && status === "open")) {
+      void this.#catchUp(this.#chatOf(chatId));
+    }
+    if (privateChat?.isNew) void this.#act("saw_private_chat", { p_chat_id: chatId }, false);
   };
 
-  #chatOf(groupId: string): LiveChat {
-    const chat = this.#groupChats.get(groupId) ?? this.#newChat(groupId);
-    this.#groupChats.set(groupId, chat);
+  #chatOf(chatId: string | null): LiveChat {
+    if (chatId === null) return this.#classChat;
+    const chat = this.#otherChats.get(chatId) ?? this.#newChat(chatId);
+    this.#otherChats.set(chatId, chat);
     return chat;
   }
 
@@ -306,6 +331,15 @@ export class LiveClassData implements ClassData {
     );
     await this.#updateMessage(messageId);
     return outcome;
+  };
+
+  lookAtPerson = async (identityId: string): Promise<Person | null> => {
+    try {
+      return await this.#ask<Person>("get_person", { p_identity_id: identityId });
+    } catch (error) {
+      if (error instanceof Refusal) return null;
+      throw error;
+    }
   };
 
   blockPerson = async (identityId: string): Promise<Outcome> => {
@@ -327,8 +361,14 @@ export class LiveClassData implements ClassData {
   };
 
   #loadedChats(): LiveChat[] {
-    return [this.#classChat, ...this.#groupChats.values()].filter((chat) => chat.messages !== null);
+    return [this.#classChat, ...this.#otherChats.values()].filter((chat) => chat.messages !== null);
   }
+
+  writePrivately = (identityId: string, text: string): Promise<Outcome> =>
+    this.#act("write_privately", { p_identity_id: identityId, p_text: text });
+
+  answerPrivateRequest = (chatId: string, accept: boolean): Promise<Outcome> =>
+    this.#act("answer_private_request", { p_chat_id: chatId, p_accept: accept }, false);
 
   findSimilarTopics = async (text: string): Promise<TopicSuggestion[]> => {
     try {
@@ -362,14 +402,47 @@ export class LiveClassData implements ClassData {
     return accept ? this.#act("answer_suggestion", args, false) : this.#actThenLook("answer_suggestion", args, false);
   };
 
-  leaveGroup = (groupId: string): Promise<Outcome> =>
-    this.#actThenLook("leave_group", { p_group_id: groupId }, false);
+  joinOpenGroup = async (groupId: string): Promise<Outcome> => {
+    const joining = this.#ask<boolean>("join_open_group", { p_group_id: groupId }, false).then((isIn) => {
+      // The database doesn't say why not, because a reason could tell who is in the group.
+      if (!isIn) throw new Refusal("RM400", "You can't join that group any more. It may be full by now. Pick another one.");
+    });
+    const outcome = await outcomeOf(joining);
+    await this.#refreshClass();
+    return outcome;
+  };
 
-  answerMeeting = (groupId: string, meetingId: string, answer: "yes" | "another"): Promise<Outcome> =>
-    this.#act("answer_meeting", { p_group_id: groupId, p_meeting_id: meetingId, p_answer: answer }, false);
+  leaveGroup = async (groupId: string): Promise<Outcome> => {
+    const outcome = await this.#actThenLook("leave_group", { p_group_id: groupId }, false);
+    // They may have been the only one who hadn't said yes to a time.
+    if (outcome.ok) this.#sendEmails();
+    return outcome;
+  };
+
+  answerMeeting = async (groupId: string, meetingId: string, answer: "yes" | "another"): Promise<Outcome> => {
+    const args = { p_group_id: groupId, p_meeting_id: meetingId, p_answer: answer };
+    const outcome = await this.#act("answer_meeting", args, false);
+    if (outcome.ok && this.#answer.groups.some(({ id, meeting }) => id === groupId && meeting?.isSet)) this.#sendEmails();
+    return outcome;
+  };
+
+  /** A meeting may be set now. The server knows who wants an email about it, and nothing waits for this. */
+  #sendEmails(): void {
+    void this.#callFunction("send-emails", {}).catch(() => {});
+  }
 
   agreeToNames = (groupId: string, realName: string | null): Promise<Outcome> =>
     this.#act("agree_to_names", { p_group_id: groupId, p_real_name: realName }, false);
+
+  // --- What a student sets about themselves --------------------------------
+
+  switchToRealName = (name: string): Promise<Outcome> => this.#act("switch_to_real_name", { p_name: name });
+  saveTags = (tags: readonly string[], major: string): Promise<Outcome> =>
+    this.#act("save_tags", { p_tags: tags, p_major: major });
+  setPrivateMessages = (isOn: boolean): Promise<Outcome> => this.#act("set_private_messages", { p_on: isOn });
+  setEmails = (isOn: boolean): Promise<Outcome> => this.#act("set_emails", { p_on: isOn }, false);
+  answerHelpRequest = (identityId: string, accept: boolean): Promise<Outcome> =>
+    this.#act("answer_help_request", { p_identity_id: identityId, p_accept: accept });
 
   // --- Looking for groups --------------------------------------------------
 
@@ -392,8 +465,10 @@ export class LiveClassData implements ClassData {
     const { lookAgainInMs } = await this.#callFunction<{ lookAgainInMs: number | null }>("find-groups", {}).catch(
       () => ({ lookAgainInMs: LOOK_RETRY_MS }),
     );
+    // The class was closed in the meantime.
+    if (!this.#isConnected) return;
     if (this.#joined.size < 2) await this.#refreshClass();
-    if (lookAgainInMs === null || !this.#isConnected) return;
+    if (lookAgainInMs === null) return;
     clearTimeout(this.#nextLook);
     this.#nextLook = setTimeout(() => this.#lookForGroups(), lookAgainInMs + SPREAD_MS);
   });
@@ -411,12 +486,18 @@ export class LiveClassData implements ClassData {
 
   readonly lookingAfter: LookingAfter = {
     loadSettings: async (): Promise<ClassSettings> => {
-      const [{ endings, places, ...rest }] = await Promise.all([
-        this.#ask<Omit<ClassSettings, "details"> & Pick<ClassDetails, "endings" | "places">>("get_class_settings"),
-        this.#refreshClass(),
-      ]);
+      const settings = await this.#ask<SettingsAnswer>("get_class_settings");
+      if (!settings.forOwner) return { ...settings, forOwner: null };
+      const { endings, places, invitations, ...people } = settings.forOwner;
       const { name, room, when } = this.#answer.course;
-      return { ...rest, details: { name, room: room ?? "", meets: when ?? "", endings, places } };
+      return {
+        ...settings,
+        forOwner: {
+          ...people,
+          details: { name, room: room ?? "", meets: when ?? "", endings, places },
+          invitations: invitations.map((invitation) => ({ ...invitation, link: joinLink(invitation.link) })),
+        },
+      };
     },
     deleteMessage: (messageId) => this.#actOnMessage(messageId, "delete_message", {}),
     reviewMessage: (messageId, keep) => this.#actOnMessage(messageId, "review_message", { p_keep: keep }),
@@ -433,6 +514,18 @@ export class LiveClassData implements ClassData {
         p_endings: endings,
         p_places: places,
       }),
+    askToHelp: (identityId) => this.#act("ask_to_help", { p_identity_id: identityId }),
+    removeHelper: (identityId) => this.#act("remove_helper", { p_identity_id: identityId }),
+    inviteTeacher: (email) => this.#act("invite_teacher", { p_email: email }),
+    cancelInvitation: (invitationId) => this.#act("cancel_invitation", { p_invitation_id: invitationId }),
+    removeTeacher: async (identityId) => {
+      const outcome = await this.#act("remove_teacher", { p_identity_id: identityId });
+      if (outcome.ok) {
+        this.#classChat.forget(identityId);
+        this.#changed();
+      }
+      return outcome;
+    },
   };
 
   async #actOnMessage(messageId: string, name: string, args: Record<string, unknown>): Promise<Outcome> {
@@ -440,4 +533,9 @@ export class LiveClassData implements ClassData {
     await this.#updateMessage(messageId);
     return outcome;
   }
+}
+
+/** The page that lets someone in. The same one works for classmates and for an invited teacher. */
+function joinLink(link: string): string {
+  return `${window.location.origin}/join?class=${link}`;
 }

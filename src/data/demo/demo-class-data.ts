@@ -36,11 +36,24 @@ export class DemoClassData implements ClassData {
 
   getSnapshot = (): ClassSnapshot => this.#snapshot;
 
-  sendMessage = (text: string) => this.#act((now) => this.#world.sendMessage(text, now));
+  sendMessage = (chatId: string | null, text: string) =>
+    this.#act((now) => this.#world.sendMessage(chatId, text, now));
   loadOlderMessages = () => this.#act(() => this.#world.loadOlderMessages());
+  /** Every chat of the demo is already in this tab. Only the mark for new messages goes away. */
+  openChat = (chatId: string): void => {
+    if (this.#world.sawPrivateChat(chatId)) this.#changed();
+  };
   reportMessage = (messageId: string) => this.#act(() => this.#world.reportMessage(messageId));
   blockPerson = (identityId: string) => this.#act(() => this.#world.blockPerson(identityId));
   unblockPerson = (identityId: string) => this.#act(() => this.#world.unblockPerson(identityId));
+  lookAtPerson = async (identityId: string) => this.#world.lookAtPerson(identityId);
+  writePrivately = (identityId: string, text: string) =>
+    this.#act((now) => this.#world.writePrivately(identityId, text, now));
+  answerPrivateRequest = (chatId: string, accept: boolean) =>
+    this.#act((now) => this.#world.answerPrivateRequest(chatId, accept, now));
+  setPrivateMessages = (isOn: boolean) => this.#act(() => this.#world.setPrivateMessages(isOn));
+  switchToRealName = (name: string) => this.#act(() => this.#world.switchToRealName(name));
+  saveTags = (tags: readonly string[], major: string) => this.#act(() => this.#world.saveTags(tags, major));
   tapLost = (on: { topicId: string } | { text: string }) => this.#act((now) => this.#world.tapLost(on, now));
   tapGetsIt = (topicId: string) => this.#act((now) => this.#world.tapGetsIt(topicId, now));
   tapFirstDay = () => this.#act((now) => this.#world.tapFirstDay(now));
@@ -49,11 +62,8 @@ export class DemoClassData implements ClassData {
   saveFreeTimes = (times: readonly FreeTime[]) => this.#act((now) => this.#world.saveFreeTimes(times, now));
   answerSuggestion = (groupId: string, accept: boolean) =>
     this.#act((now) => this.#world.answerSuggestion(groupId, accept, now));
+  joinOpenGroup = (groupId: string) => this.#act((now) => this.#world.joinOpenGroup(groupId, now));
   leaveGroup = (groupId: string) => this.#act(() => this.#world.leaveGroup(groupId));
-  /** Every chat of the demo is already in this tab. */
-  openGroupChat = (): void => {};
-  sendGroupMessage = (groupId: string, text: string) =>
-    this.#act((now) => this.#world.sendGroupMessage(groupId, text, now));
   answerMeeting = (groupId: string, meetingId: string, answer: "yes" | "another") =>
     this.#act((now) => this.#world.answerMeeting(groupId, meetingId, answer, now));
   agreeToNames = (groupId: string, realName: string | null) =>

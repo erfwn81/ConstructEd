@@ -52,7 +52,7 @@ class Visitor {
 }
 
 function secretsOf(state: DemoState): string[] {
-  return state.people.filter((person, i) => i !== ME && !person.writesAsRealName).map((person) => person.realName);
+  return state.people.filter((person, i) => i !== ME && person.kind === "nickname").map((person) => person.realName);
 }
 
 describe("the visitor's two minutes", () => {
@@ -81,7 +81,7 @@ describe("the visitor's two minutes", () => {
     const { id } = visitor.joinSuggestedGroup();
     visitor.wait(5);
     expect(visitor.group(id).messages!.length).toBeGreaterThan(0);
-    expect(world.sendGroupMessage(id, "why does the water move at all?", visitor.now)).toEqual({ ok: true });
+    expect(world.sendMessage(id, "why does the water move at all?", visitor.now)).toEqual({ ok: true });
     visitor.wait(4);
     expect(visitor.group(id).messages!.at(-1)!.mine).toBe(false);
 
@@ -202,12 +202,12 @@ describe("the demo's rules", () => {
   it("limits messages the way a real class does", () => {
     const visitor = new Visitor();
     const { world } = visitor;
-    expect(world.sendMessage("hello", visitor.now).ok).toBe(true);
-    expect(world.sendMessage("hello again", visitor.now).ok).toBe(false);
+    expect(world.sendMessage(null, "hello", visitor.now).ok).toBe(true);
+    expect(world.sendMessage(null, "hello again", visitor.now).ok).toBe(false);
     visitor.wait(4);
-    expect(world.sendMessage("see notes.com", visitor.now).ok).toBe(false);
-    expect(world.sendMessage("  ", visitor.now).ok).toBe(false);
-    expect(world.sendMessage("does anyone get osmosis?", visitor.now).ok).toBe(true);
+    expect(world.sendMessage(null, "see notes.com", visitor.now).ok).toBe(false);
+    expect(world.sendMessage(null, "  ", visitor.now).ok).toBe(false);
+    expect(world.sendMessage(null, "does anyone get osmosis?", visitor.now).ok).toBe(true);
     const mine = visitor.wait(8).messages.filter((message) => message.mine);
     expect(mine.map((message) => message.text)).toEqual(["hello", "does anyone get osmosis?"]);
   });
@@ -215,7 +215,7 @@ describe("the demo's rules", () => {
   it("answers in class chat", () => {
     const visitor = new Visitor();
     const before = visitor.see().messages.length;
-    visitor.world.sendMessage("I'm so lost on osmosis", visitor.now);
+    visitor.world.sendMessage(null, "I'm so lost on osmosis", visitor.now);
     visitor.wait(5);
     expect(visitor.see().messages.length).toBeGreaterThan(before + 1);
     expect(visitor.see().messages.at(-1)!.mine).toBe(false);
@@ -313,7 +313,7 @@ describe("the demo's rules", () => {
     expect(visitor.world.reportMessage(theirs.id)).toEqual({ ok: true });
     const seen = visitor.see().messages.find(({ id }) => id === theirs.id)!;
     expect(seen).toMatchObject({ state: "reported", text: "" });
-    visitor.world.sendMessage("hello", visitor.now);
+    visitor.world.sendMessage(null, "hello", visitor.now);
     const mine = visitor.see().messages.find((message) => message.mine)!;
     expect(visitor.world.reportMessage(mine.id).ok).toBe(false);
     expect(visitor.see().messages.find(({ id }) => id === mine.id)!.text).toBe("hello");
@@ -364,7 +364,7 @@ describe("the demo's rules", () => {
     const first = visitor.joinSuggestedGroup();
     expect(world.leaveGroup(first.id)).toEqual({ ok: true });
     expect(visitor.see().groups).toEqual([]);
-    expect(world.sendGroupMessage(first.id, "still here?", visitor.now).ok).toBe(false);
+    expect(world.sendMessage(first.id, "still here?", visitor.now).ok).toBe(false);
     expect(world.leaveGroup(first.id).ok, "only once").toBe(false);
     visitor.wait(30);
     expect(visitor.see().groups, "nobody pulls them back in").toEqual([]);
@@ -393,5 +393,232 @@ describe("the demo's rules", () => {
     expect(next).toMatchObject({ isSet: false, isOver: false, iSaidYes: false });
     visitor.world.answerMeeting(id, next.id, "yes", visitor.now);
     visitor.waitFor((seen) => seen.groups[0]!.meeting!.isSet, "the next meeting");
+  });
+});
+
+describe("open groups", () => {
+  it("lists groups with a seat left, and never who is in them", () => {
+    const visitor = new Visitor("open");
+    const { openGroups } = visitor.see();
+    expect(openGroups.map(({ topic, taken }) => [topic, taken])).toEqual([
+      ["osmosis", 2],
+      ["mitosis vs meiosis", 3],
+      [null, 3],
+      ["how DNA copies itself", 3],
+    ]);
+    const text = JSON.stringify(openGroups);
+    for (const { id, name, realName } of visitor.world.state.people) {
+      for (const secret of [id, name, realName]) expect(text).not.toContain(secret);
+    }
+  });
+
+  it.each(FREE_TIMES)("has one for someone who is free only then: %s", (time) => {
+    const visitor = new Visitor("week");
+    visitor.world.saveFreeTimes([time], visitor.now);
+    const { openGroups } = visitor.see();
+    expect(openGroups.length).toBeGreaterThan(0);
+    expect(openGroups.length, "only the ones that fit").toBeLessThan(4);
+    for (const group of openGroups) expect(group.sharedTimes).toEqual([time]);
+
+    // The start of a class differs each time, so try a few.
+    for (let seed = 0; seed < 5; seed++) {
+      const other = new Visitor(seed);
+      other.world.saveFreeTimes([time], other.now);
+      const [first] = other.see().openGroups;
+      expect(other.world.joinOpenGroup(first!.id, other.now)).toEqual({ ok: true });
+      const group = other.group(first!.id);
+      expect(group.seats).toHaveLength(first!.taken + 1);
+      expect(group.sharedTimes).toEqual([time]);
+      expect(group.meeting!.option.freeTime).toBe(time);
+    }
+  });
+
+  it("takes the visitor all the way to names, reading only from when they joined", () => {
+    const visitor = new Visitor("join");
+    const { world } = visitor;
+    world.saveFreeTimes(["tue-eve"], visitor.now);
+    world.tapLost({ topicId: "osmosis" }, visitor.now);
+    const { id } = visitor.see().openGroups.find((group) => group.topic === "osmosis")!;
+    expect(world.joinOpenGroup(id, visitor.now)).toEqual({ ok: true });
+
+    const group = visitor.group(id);
+    expect(group).toMatchObject({ status: "open", topic: "osmosis" });
+    expect(group.messages).toMatchObject([{ mine: true, state: "joined", text: "" }]);
+    expect(visitor.see().taps.lost, "they have a group now").toBeNull();
+    expect(visitor.see().openGroups.map((open) => open.topic), "one group for each topic").not.toContain("osmosis");
+
+    visitor.wait(6);
+    expect(visitor.group(id).messages!.filter((message) => !message.mine).length).toBeGreaterThan(0);
+    world.answerMeeting(id, visitor.group(id).meeting!.id, "yes", visitor.now);
+    visitor.waitFor(() => visitor.group(id).meeting!.isSet, "the meeting");
+    world.agreeToNames(id, "Ada Byron", visitor.now);
+    visitor.waitFor(() => visitor.group(id).names.shown, "the names");
+    expect(visitor.see().suggestion, "nobody else is asked for the same topic").toBeNull();
+  });
+
+  it("counts joining as a yes to a meeting that the list already shows", () => {
+    const visitor = new Visitor("set");
+    const open = visitor.see().openGroups.find((group) => group.meets)!;
+    visitor.world.joinOpenGroup(open.id, visitor.now);
+    const { meeting } = visitor.group(open.id);
+    expect(meeting).toMatchObject({ isSet: true, iSaidYes: true });
+    expect(meeting!.option).toMatchObject(open.meets!);
+  });
+
+  it("doesn't let a block show who is in a group", () => {
+    const visitor = new Visitor("probe");
+    const { world } = visitor;
+    const before = visitor.see().openGroups;
+    const group = world.state.groups.find(({ id }) => id === before[0]!.id)!;
+    world.blockPerson(world.state.people[group.members[0]!]!.id);
+    expect(visitor.see().openGroups).toEqual(before);
+    const refusal = world.joinOpenGroup(group.id, visitor.now);
+    expect(refusal).toEqual(world.joinOpenGroup("gone", visitor.now));
+    expect(refusal.ok).toBe(false);
+    expect(visitor.see().openGroups).toEqual(before.slice(1));
+  });
+});
+
+describe("private messages", () => {
+  const someone = (visitor: Visitor) => visitor.see().messages.find((message) => !message.mine)!.author;
+
+  it("starts with one message, and goes on once they say yes", () => {
+    const visitor = new Visitor("private");
+    const { world } = visitor;
+    const person = someone(visitor);
+    expect(world.writePrivately(person.id, "hi, do you have the slides?", visitor.now)).toEqual({ ok: true });
+    const [chat] = visitor.see().privateChats;
+    expect(chat).toMatchObject({ person, status: "waiting", isNew: false });
+    visitor.now += 4_000;
+    // The answer is due by now, but nothing has played it yet.
+    expect(world.sendMessage(chat!.id, "hello?", visitor.now).ok, "one message until then").toBe(false);
+
+    const open = visitor.waitFor((seen) => seen.privateChats.find(({ status }) => status === "open"), "a yes");
+    expect(open.isNew).toBe(true);
+    expect(world.sawPrivateChat(open.id)).toBe(true);
+    expect(visitor.see().privateChats[0]!.isNew).toBe(false);
+    expect(world.sendMessage(open.id, "thanks!", visitor.now)).toEqual({ ok: true });
+    visitor.wait(5);
+    expect(visitor.see().privateChats).toHaveLength(1);
+    expect(visitor.see().privateChats[0]!.messages!.map((message) => message.mine)).toEqual([true, false, true, false]);
+  });
+
+  it("brings one request, which the visitor can take or leave", () => {
+    for (const accept of [true, false]) {
+      const visitor = new Visitor("request");
+      const { world } = visitor;
+      world.sendMessage(null, "hello all", visitor.now);
+      const request = visitor.waitFor((seen) => seen.privateChats[0], "a request");
+      expect(visitor.seconds).toBeLessThan(20);
+      expect(request).toMatchObject({ status: "request", isNew: true });
+      expect(world.answerPrivateRequest(request.id, accept, visitor.now)).toEqual({ ok: true });
+      expect(world.answerPrivateRequest(request.id, accept, visitor.now).ok, "only once").toBe(false);
+      const chats = visitor.wait(200).privateChats;
+      expect(chats.length, "no second one").toBe(accept ? 1 : 0);
+      if (accept) expect(chats[0]!.messages!.length).toBe(2);
+    }
+  });
+
+  it("lets nothing through while they are off, or from someone blocked", () => {
+    const visitor = new Visitor("off");
+    const { world } = visitor;
+    const person = someone(visitor);
+    world.writePrivately(person.id, "hi there", visitor.now);
+    world.blockPerson(person.id);
+    expect(visitor.wait(10).privateChats).toEqual([]);
+    expect(world.writePrivately(person.id, "hi again", visitor.now).ok).toBe(false);
+    world.unblockPerson(person.id);
+    expect(visitor.see().privateChats[0]!.messages, "what came in between is lost").toHaveLength(1);
+
+    world.setPrivateMessages(false);
+    expect(visitor.wait(200).privateChats).toEqual([]);
+    const other = visitor.see().messages.find((message) => !message.mine && message.author.id !== person.id)!.author;
+    expect(world.writePrivately(other.id, "hello", visitor.now).ok).toBe(false);
+    world.setPrivateMessages(true);
+    expect(visitor.see().privateChats).toHaveLength(1);
+  });
+});
+
+describe("the visitor's own name and tags", () => {
+  it("starts the real name afresh, and leaves everything from before to the nickname", () => {
+    const visitor = new Visitor("switch");
+    const { world } = visitor;
+    const before = visitor.see().me;
+    world.sendMessage(null, "hello", visitor.now);
+    world.saveTags(["First year"], "Biology");
+    world.joinOpenGroup(visitor.see().openGroups[0]!.id, visitor.now);
+    visitor.wait(4);
+    const talker = visitor.see().messages.find((message) => !message.mine)!.author;
+    world.writePrivately(talker.id, "hi", visitor.now);
+    visitor.wait(4);
+
+    expect(world.switchToRealName("  Ada   Byron ")).toEqual({ ok: true });
+    const seen = visitor.see();
+    expect(seen.me).toMatchObject({ name: "Ada Byron", kind: "real", realName: "Ada Byron", tags: [] });
+    expect(seen.me.id).not.toBe(before.id);
+    const nickname = { id: before.id, name: before.name, kind: "nickname" };
+    expect(seen.messages.find((message) => message.mine)!.author).toEqual(nickname);
+    expect(seen.groups[0]!.seats.find((seat) => seat.isMe)!.identity).toEqual(nickname);
+    expect(seen.privateChats[0]!.as).toEqual(nickname);
+
+    // New things carry the new name. Old chats go on under the old one.
+    world.sendMessage(null, "hello again", visitor.now);
+    visitor.wait(4);
+    world.sendMessage(seen.groups[0]!.id, "see you there", visitor.now);
+    visitor.wait(4);
+    world.writePrivately(talker.id, "hi, we haven't talked", visitor.now);
+    const after = visitor.see();
+    const mine = after.messages.filter((message) => message.mine).map((message) => message.author.name);
+    expect(mine).toEqual([before.name, "Ada Byron"]);
+    const inGroup = after.groups[0]!.messages!.filter((message) => message.mine);
+    expect(new Set(inGroup.map((message) => message.author.name))).toEqual(new Set([before.name]));
+    const withThem = after.privateChats.filter((chat) => chat.person.id === talker.id);
+    expect(withThem.map((chat) => chat.as.name)).toEqual(["Ada Byron", before.name]);
+    expect(world.switchToRealName("Someone Else").ok, "one way only").toBe(false);
+  });
+
+  it("refuses what isn't a name", () => {
+    const visitor = new Visitor("names");
+    const nickname = visitor.see().messages.find((message) => message.author.kind === "nickname")!.author.name;
+    for (const name of ["", "  ", "x@y.com", nickname, nickname.toLowerCase()]) {
+      expect(visitor.world.switchToRealName(name).ok, name).toBe(false);
+    }
+    expect(visitor.see().me.kind).toBe("nickname");
+  });
+
+  it("shows a nickname's tag only when three people share it", () => {
+    const visitor = new Visitor("tags");
+    const { world } = visitor;
+    for (const [i, person] of world.state.people.entries()) {
+      person.tags = i === 1 || i === 2 ? ["Transfer", "Nursing"] : [];
+      if (i === 1) person.kind = "real";
+    }
+    const tagsOf = (person: number) => world.lookAtPerson(world.state.people[person]!.id)!.tags;
+    expect(tagsOf(1), "a real name shows all of them").toEqual(["Transfer", "Nursing"]);
+    expect(tagsOf(2)).toEqual([]);
+    expect(world.saveTags(["Transfer", "First year", "made up"], "  history of   art ")).toEqual({ ok: true });
+    expect(visitor.see().me.tags).toEqual(["history of art", "First year", "Transfer"]);
+    expect(tagsOf(2)).toEqual(["Transfer"]);
+    expect(tagsOf(ME)).toEqual(["Transfer"]);
+    expect(world.saveTags([], "see notes.com").ok).toBe(false);
+    expect(world.lookAtPerson("nobody")).toBeNull();
+  });
+});
+
+describe("a long visit", () => {
+  it.each(Array.from({ length: 10 }, (_, i) => i))("still finds groups when everyone has one (class %i)", (seed) => {
+    const visitor = new Visitor(`busy ${seed}`);
+    const { world } = visitor;
+    world.saveFreeTimes(["tue-eve", "thu-day"], visitor.now);
+    for (const group of visitor.see().openGroups) world.joinOpenGroup(group.id, visitor.now);
+    const joined = visitor.see().groups.length;
+    for (let i = 0; i < 12; i++) {
+      expect(world.tapLost({ text: `question number ${i}` }, visitor.now)).toEqual({ ok: true });
+      const group = visitor.joinSuggestedGroup();
+      expect(new Set(group.seats.map((seat) => seat.identity.id)).size).toBe(group.seats.length);
+    }
+    expect(visitor.see().groups).toHaveLength(joined + 12);
+    world.sendMessage(null, "is anyone still here?", visitor.now);
+    expect(visitor.wait(8).messages.at(-1)!.mine).toBe(false);
   });
 });

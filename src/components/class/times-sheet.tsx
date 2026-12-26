@@ -10,7 +10,7 @@ import { FreeTimeGrid } from "./free-time-grid.tsx";
 import { peopleCount } from "./words.ts";
 
 /** The last step before a group: the times the student can meet. */
-export function TimesSheet({ onClose }: { onClose: () => void }) {
+export function TimesSheet({ save = "Find my group", onClose }: { save?: string; onClose: () => void }) {
   const data = useClassData();
   const { me, taps } = useClassSnapshot();
   const [chosen, setChosen] = useState<FreeTime[]>(me.freeTimes);
@@ -36,7 +36,7 @@ export function TimesSheet({ onClose }: { onClose: () => void }) {
             if (await run(() => data.saveFreeTimes(chosen))) onClose();
           }}
         >
-          Find my group
+          {save}
         </Button>
       </div>
     </Sheet>

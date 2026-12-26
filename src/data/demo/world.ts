@@ -1,15 +1,46 @@
-import { findNameProblem, findTextProblem, LONGEST_MESSAGE, LONGEST_TOPIC, TEXT_PROBLEM_WORDS, tidyTopic, waitBeforeSending } from "@/core/message-rules.ts";
-import { DAY_NAMES, FREE_TIMES, splitFreeTime, type FreeTime } from "@/core/free-times.ts";
+import {
+  findNameProblem,
+  findTextProblem,
+  LONGEST_MESSAGE,
+  LONGEST_TOPIC,
+  TEXT_PROBLEM_WORDS,
+  tidyTopic,
+  waitBeforeSending,
+} from "@/core/message-rules.ts";
+import { DAY_NAMES, FREE_TIMES, sharedFreeTimes, splitFreeTime, type FreeTime } from "@/core/free-times.ts";
 import { matchGroups, SMALLEST_GROUP } from "@/core/matching.ts";
 import { meetingIsOver, suggestMeeting, wallClock } from "@/core/meeting.ts";
 import { shownCount } from "@/core/counts.ts";
+import { sameName } from "@/core/nicknames.ts";
 import { createRandom, pickOne, randomInt, shuffle, type Random } from "@/core/random.ts";
 import { findSimilar } from "@/core/similar.ts";
-import type { ClassSnapshot, Outcome, TapKind, TopicSuggestion } from "../types.ts";
-import { AFTER_MEETING_SET, AFTER_NAMES, AFTER_NEW_TIME, ANY_TOPIC, CHATTER, GROUP_HELLOS, MEETING_PLACES, TOPICS } from "./content.ts";
-import { chooseClassReply, chooseGroupReply } from "./replies.ts";
-import { activeTaps, buildSnapshot, countLost, meetingId, topicsFor } from "./snapshot.ts";
-import { makeId, ME, MESSAGES_PER_PAGE, type DemoEvent, type DemoGroup, type DemoState } from "./state.ts";
+import { MAJOR_LENGTH, OTHER_TAGS, YEARS } from "@/core/tags.ts";
+import type { ClassSnapshot, Outcome, Person, TapKind, TopicSuggestion } from "../types.ts";
+import {
+  AFTER_JOINING,
+  AFTER_MEETING_SET,
+  AFTER_NAMES,
+  AFTER_NEW_TIME,
+  AFTER_PRIVATE_YES,
+  ANY_TOPIC,
+  CHATTER,
+  GROUP_HELLOS,
+  MEETING_PLACES,
+  PRIVATE_REQUEST,
+  TOPICS,
+} from "./content.ts";
+import { chooseClassReply, chooseGroupReply, choosePrivateReply } from "./replies.ts";
+import { activeTaps, buildSnapshot, countLost, groupsToJoin, lookAt, meetingId, topicsFor } from "./snapshot.ts";
+import {
+  makeId,
+  ME,
+  MESSAGES_PER_PAGE,
+  type DemoEvent,
+  type DemoGroup,
+  type DemoMessage,
+  type DemoPrivateChat,
+  type DemoState,
+} from "./state.ts";
 
 const OK: Outcome = { ok: true };
 const refuse = (message: string): Outcome => ({ ok: false, message });
@@ -55,20 +86,29 @@ export class DemoWorld {
     }
   }
 
-  // --- Class chat ----------------------------------------------------------
+  // --- Chats ---------------------------------------------------------------
 
-  sendMessage(text: string, now: number): Outcome {
+  /** To the class, to one of the visitor's groups, or to one person. */
+  sendMessage(chatId: string | null, text: string, now: number): Outcome {
+    if (chatId === null) return this.#sendToClass(text, now);
+    const privateChat = this.state.privateChats.find((chat) => chat.id === chatId);
+    return privateChat ? this.#sendPrivately(privateChat, text, now) : this.#sendToGroup(chatId, text, now);
+  }
+
+  #sendToClass(text: string, now: number): Outcome {
     const problem = this.#findSendProblem(text, now);
     if (problem) return refuse(problem);
     const { state } = this;
     state.messages.push(this.#message(ME, text.trim(), now));
     state.lastSentAt = now;
 
-    const talkers = shuffle(this.#random, this.#idlePeople());
-    for (let i = 0; i < 2; i++) {
+    // Someone who read it writes to the visitor alone, once.
+    for (const scheduled of state.queue) {
+      if (scheduled.event.kind === "private-request") scheduled.at = Math.min(scheduled.at, now + 14_000);
+    }
+    for (const [i, person] of this.#callOn(2).entries()) {
       const reply = chooseClassReply(text, state, this.#random, i === 0);
-      const person = talkers[i];
-      if (!reply || person === undefined) break;
+      if (!reply) break;
       state.saidLines.push(reply);
       this.#plan(now + randomInt(this.#random, 2_200, 3_800) + i * 3_500, { kind: "say", person, text: reply });
     }
@@ -81,23 +121,119 @@ export class DemoWorld {
   }
 
   reportMessage(messageId: string): Outcome {
-    const message = [...this.state.messages, ...this.state.groups.flatMap((group) => group.messages)].find(
-      ({ id }) => id === messageId,
-    );
+    const { messages, groups, privateChats } = this.state;
+    const message = [{ messages }, ...groups, ...privateChats]
+      .flatMap((chat) => chat.messages)
+      .find(({ id }) => id === messageId);
     if (message?.person === ME) return refuse("That's your own message.");
     return this.#report(messageId);
   }
 
+  // --- One classmate -------------------------------------------------------
+
+  lookAtPerson(identityId: string): Person | null {
+    return lookAt(this.state, identityId);
+  }
+
   blockPerson(identityId: string): Outcome {
-    const { state } = this;
-    if (state.people[ME]!.id === identityId) return refuse("That's you.");
-    if (!state.people.some((person) => person.id === identityId)) return refuse("That person isn't in this class.");
-    state.blocked = [...new Set([...state.blocked, identityId])];
+    const person = this.#findClassmate(identityId);
+    if (typeof person !== "number") return person;
+    this.state.blocked = [...new Set([...this.state.blocked, identityId])];
     return OK;
   }
 
   unblockPerson(identityId: string): Outcome {
     this.state.blocked = this.state.blocked.filter((id) => id !== identityId);
+    return OK;
+  }
+
+  writePrivately(identityId: string, text: string, now: number): Outcome {
+    const { state } = this;
+    const person = this.#findClassmate(identityId);
+    if (typeof person !== "number") return person;
+    if (state.blocked.includes(identityId)) return refuse("You blocked this person. Unblock them first.");
+    const known = state.privateChats.find((chat) => chat.person === person && !chat.underOldName);
+    if (known) return this.#sendPrivately(known, text, now);
+    const chat: DemoPrivateChat = { id: makeId("private", this.#random), person, status: "waiting", messages: [], seen: 0 };
+    const outcome = this.#sendPrivately(chat, text, now);
+    if (outcome.ok) state.privateChats.push(chat);
+    return outcome;
+  }
+
+  #sendPrivately(chat: DemoPrivateChat, text: string, now: number): Outcome {
+    const { state } = this;
+    if (!state.privateIsOn) return refuse("Your private messages are off. Turn them on in the settings first.");
+    if (chat.status === "waiting" && chat.messages.length > 0) return refuse("You can write again once they say yes.");
+    const problem = this.#findSendProblem(text, now, chat.underOldName);
+    if (problem) return refuse(problem);
+    chat.messages.push(this.#message(ME, text.trim(), now, chat.underOldName));
+    chat.seen = chat.messages.length;
+    state.lastSentAt = now;
+    this.#answerPrivately(chat, choosePrivateReply(text, chat, state, this.#random), now);
+    // Writing back is a yes.
+    if (chat.status !== "waiting") chat.status = "open";
+    return OK;
+  }
+
+  answerPrivateRequest(chatId: string, accept: boolean, now: number): Outcome {
+    const chat = this.state.privateChats.find(({ id, status }) => id === chatId && status === "request");
+    if (!chat) return refuse("There is nothing to answer here.");
+    chat.status = accept ? "open" : "ignored";
+    if (accept) this.#answerPrivately(chat, AFTER_PRIVATE_YES[0]!, now);
+    return OK;
+  }
+
+  #answerPrivately(chat: DemoPrivateChat, line: string | null, now: number): void {
+    if (line === null) return;
+    this.state.saidLines.push(`${chat.id} ${line}`);
+    this.#plan(now + randomInt(this.#random, 2_400, 4_200), { kind: "private-say", chatId: chat.id, text: line });
+  }
+
+  /** Says whether that changed anything. */
+  sawPrivateChat(chatId: string): boolean {
+    const chat = this.state.privateChats.find(({ id }) => id === chatId);
+    if (!chat || chat.seen === chat.messages.length) return false;
+    chat.seen = chat.messages.length;
+    return true;
+  }
+
+  // --- What the visitor sets about themselves -------------------------------
+
+  setPrivateMessages(isOn: boolean): Outcome {
+    this.state.privateIsOn = isOn;
+    return OK;
+  }
+
+  /** The new name starts empty, as if someone new had come in. */
+  switchToRealName(typed: string): Outcome {
+    const { state } = this;
+    const me = state.people[ME]!;
+    const name = typed.trim().replace(/\s+/g, " ");
+    if (me.kind === "real") return refuse("You already use your real name in this class.");
+    const problem = findNameProblem(name);
+    if (problem === "empty") return refuse("Type your name first.");
+    if (problem) return refuse(TEXT_PROBLEM_WORDS[problem]);
+    if (state.people.some((person) => person.kind === "nickname" && sameName(person.name, name))) {
+      return refuse("That one is a nickname. Type your real name.");
+    }
+    const id = makeId("seat", this.#random);
+    state.oldName = { id: me.id, name: me.name, tags: me.tags };
+    state.turnedDown = state.turnedDown.map((ids) => ids.map((each) => (each === me.id ? id : each)));
+    state.people[ME] = { ...me, id, name, kind: "real", realName: name, tags: [] };
+    const old = [...state.groups.filter((group) => group.members.includes(ME)), ...state.privateChats];
+    for (const each of old) each.underOldName = true;
+    for (const message of [{ messages: state.messages }, ...old].flatMap((chat) => chat.messages)) {
+      if (message.person === ME) message.underOldName = true;
+    }
+    return OK;
+  }
+
+  saveTags(tags: readonly string[], major: string): Outcome {
+    const known = [...YEARS, ...OTHER_TAGS].filter((tag) => tags.includes(tag));
+    const typed = major.trim().replace(/\s+/g, " ");
+    const problem = typed && findTextProblem(typed, { longest: MAJOR_LENGTH, linksAllowed: false });
+    if (problem) return refuse(TEXT_PROBLEM_WORDS[problem]);
+    this.state.people[ME]!.tags = typed ? [typed, ...known] : known;
     return OK;
   }
 
@@ -182,6 +318,37 @@ export class DemoWorld {
     return OK;
   }
 
+  joinOpenGroup(groupId: string, now: number): Outcome {
+    const { state } = this;
+    const group = groupsToJoin(state, now).find(({ id }) => id === groupId);
+    if (!group || group.members.some((member) => state.blocked.includes(state.people[member]!.id))) {
+      // One answer for every reason, as in a real class. A reason could tell who is in the group.
+      state.turnedAway.push(groupId);
+      return refuse("You can't join that group any more. It may be full by now. Pick another one.");
+    }
+    const { freeTimes, name } = state.people[ME]!;
+    if (this.#myTaps(now).some((tap) => tap.kind === "gets" && tap.topicId === group.topicId)) group.helpers.push(ME);
+    group.members.push(ME);
+    group.accepted.push(ME);
+    if (freeTimes.length > 0) group.sharedTimes = sharedFreeTimes([group.sharedTimes, freeTimes]);
+    group.messages.push(this.#message(ME, null, now));
+    this.#untap([ME], group.topicId);
+
+    const { meeting } = group;
+    if (meeting?.isSet) {
+      // The list said when they meet, so joining is a yes to that.
+      meeting.yes.push(ME);
+    } else if (!meeting || !group.sharedTimes.includes(meeting.option.freeTime)) {
+      this.#suggestMeeting(group, (meeting?.round ?? -1) + 1, now);
+    } else {
+      this.#askForYes(group, now);
+    }
+    const [greeter] = shuffle(this.#random, this.#others(group));
+    this.#sayInGroup(group, greeter, AFTER_JOINING, now + 1_600, { name });
+    this.#breakTheIce(group, now + 3_500);
+    return OK;
+  }
+
   leaveGroup(groupId: string): Outcome {
     const group = this.#openGroup(groupId);
     if (!group) return refuse("That can wait until the group is together.");
@@ -192,12 +359,12 @@ export class DemoWorld {
     return OK;
   }
 
-  sendGroupMessage(groupId: string, text: string, now: number): Outcome {
+  #sendToGroup(groupId: string, text: string, now: number): Outcome {
     const group = this.#openGroup(groupId);
     if (!group) return refuse("This chat opens when everyone has answered.");
-    const problem = this.#findSendProblem(text, now);
+    const problem = this.#findSendProblem(text, now, group.underOldName);
     if (problem) return refuse(problem);
-    group.messages.push(this.#message(ME, text.trim(), now));
+    group.messages.push(this.#message(ME, text.trim(), now, group.underOldName));
     this.state.lastSentAt = now;
 
     const reply = chooseGroupReply(text, group, this.state, this.#random);
@@ -256,8 +423,8 @@ export class DemoWorld {
     switch (event.kind) {
       case "chatter": {
         const line = CHATTER[state.chatterSaid];
-        const person = pickOne(this.#random, this.#idlePeople());
-        if (line === undefined) return;
+        const [person] = this.#callOn(1);
+        if (line === undefined || person === undefined) return;
         state.messages.push(this.#message(person, line, now));
         state.chatterSaid += 1;
         this.#plan(now + randomInt(this.#random, 9_000, 16_000), { kind: "chatter" });
@@ -310,12 +477,32 @@ export class DemoWorld {
         if (group.nameVotes.length === group.members.length) this.#showNames(group, now);
         return;
       }
+      case "private-request": {
+        const [person] = this.#callOn(1, state.privateChats.map((chat) => chat.person));
+        if (!state.privateIsOn || person === undefined) return;
+        state.privateChats.push({
+          id: makeId("private", this.#random),
+          person,
+          status: "request",
+          messages: [this.#message(person, PRIVATE_REQUEST, now)],
+          seen: 0,
+        });
+        return;
+      }
+      case "private-say": {
+        const chat = state.privateChats.find(({ id }) => id === event.chatId);
+        // Nothing gets through a block, or while private messages are off.
+        if (!chat || !state.privateIsOn || state.blocked.includes(state.people[chat.person]!.id)) return;
+        chat.messages.push(this.#message(chat.person, event.text, now));
+        chat.status = "open";
+        return;
+      }
     }
   }
 
   #tapAsVisitor(kind: TapKind, topicId: string | null, now: number): Outcome {
     const { state } = this;
-    if (state.groups.some((group) => group.status === "open" && group.topicId === topicId)) {
+    if (state.groups.some((group) => group.topicId === topicId && this.#isMine(group))) {
       return refuse("You already have a group for this. Open it from the top of the page.");
     }
     state.taps = state.taps.filter((tap) => tap.person !== ME || tap.kind !== kind);
@@ -335,7 +522,7 @@ export class DemoWorld {
     const join = kind === "first-day" ? "first-day" : "lost";
     const wanted: TapKind[] = Array.from({ length: Math.max(2, 4 - wanting) }, () => join);
     if (kind === "lost") wanted.splice(2, 0, "gets");
-    const people = this.#idlePeople().slice(0, wanted.length);
+    const people = this.#callOn(wanted.length, this.#involved(now));
     this.state.company.people.push(...people);
     this.#agreeOnATime();
     for (const [i, person] of people.entries()) {
@@ -394,7 +581,7 @@ export class DemoWorld {
     // Too few helpers to go round, or an uneven number of people. One more
     // classmate joins and the app looks again.
     if (!found) {
-      const [person] = this.#idlePeople();
+      const [person] = this.#callOn(1, this.#involved(now));
       const tap = mine[0]!;
       if (person === undefined) return;
       state.company.people.push(person);
@@ -469,7 +656,13 @@ export class DemoWorld {
     });
     if (!option) return;
     group.meeting = { round, option, yes: [], isSet: false };
-    for (const [i, person] of this.#others(group).entries()) {
+    this.#askForYes(group, now);
+  }
+
+  /** The others say yes to the time, one after the other. */
+  #askForYes(group: DemoGroup, now: number): void {
+    const { round, yes } = group.meeting!;
+    for (const [i, person] of this.#others(group).filter((member) => !yes.includes(member)).entries()) {
       this.#plan(now + 3_500 + i * 1_800, { kind: "meeting-yes", groupId: group.id, person, round });
     }
   }
@@ -526,8 +719,16 @@ export class DemoWorld {
     this.#plan(at, { kind: "group-say", groupId: group.id, person, text });
   }
 
-  #findSendProblem(text: string, now: number): string | null {
-    const linksAllowed = this.state.people[ME]!.writesAsRealName;
+  /** The visitor's index is taken for granted, so this is about anyone else. */
+  #findClassmate(identityId: string): number | Outcome {
+    const { people, oldName } = this.state;
+    const person = people.findIndex(({ id }) => id === identityId);
+    if (person === ME || oldName?.id === identityId) return refuse("That's you.");
+    return person < 0 ? refuse("That person isn't in this class.") : person;
+  }
+
+  #findSendProblem(text: string, now: number, underOldName = false): string | null {
+    const linksAllowed = this.state.people[ME]!.kind === "real" && !underOldName;
     const problem = findTextProblem(text, { longest: LONGEST_MESSAGE, linksAllowed });
     if (problem) return TEXT_PROBLEM_WORDS[problem];
     if (waitBeforeSending(this.state.lastSentAt, now) > 0) {
@@ -536,8 +737,9 @@ export class DemoWorld {
     return null;
   }
 
-  #message(person: number, text: string, sentAt: number) {
-    return { id: makeId("msg", this.#random), person, text, sentAt };
+  #message(person: number, text: string | null, sentAt: number, underOldName = false): DemoMessage {
+    const message = { id: makeId("msg", this.#random), person, text, sentAt };
+    return underOldName ? { ...message, underOldName } : message;
   }
 
   #topic(id: string) {
@@ -548,9 +750,14 @@ export class DemoWorld {
     return this.state.groups.find((group) => group.id === id);
   }
 
+  /** A group that is together, with the visitor in it. */
   #openGroup(id: string): DemoGroup | undefined {
     const group = this.#group(id);
-    return group?.status === "open" ? group : undefined;
+    return group && this.#isMine(group) ? group : undefined;
+  }
+
+  #isMine(group: DemoGroup): boolean {
+    return group.status === "open" && group.members.includes(ME);
   }
 
   #others(group: DemoGroup): number[] {
@@ -569,18 +776,39 @@ export class DemoWorld {
     this.state.taps = this.state.taps.filter((tap) => !people.includes(tap.person) || tap.topicId !== topicId);
   }
 
-  /** Classmates with nothing going on: no tap, no plan to tap, not blocked or in a group with the visitor. */
-  #idlePeople(): number[] {
+  /**
+   * Classmates for something new. The ones with nothing going on come first: no
+   * tap, no plan to tap and no group. After a few groups there are too few of
+   * them, and the others join in again.
+   */
+  #callOn(count: number, except: readonly number[] = []): number[] {
     const { state } = this;
     const busy = new Set([
-      ME,
       ...state.taps.map((tap) => tap.person),
       ...state.company.people,
       ...state.groups.filter((group) => group.status !== "closed").flatMap((group) => group.members),
-      ...state.queue.flatMap(({ event }) => (event.kind === "tap" ? [event.person] : [])),
+      ...this.#aboutToTap(),
     ]);
-    return state.people.flatMap(({ id }, person) =>
-      busy.has(person) || state.blocked.includes(id) ? [] : [person],
+    const people = shuffle(this.#random, [...state.people.keys()]).filter(
+      (person) => person !== ME && !except.includes(person) && !state.blocked.includes(state.people[person]!.id),
     );
+    return [...people.filter((person) => !busy.has(person)), ...people.filter((person) => busy.has(person))].slice(0, count);
+  }
+
+  /** Classmates who are on one of the visitor's things already, or about to be. */
+  #involved(now: number): number[] {
+    const { taps, groups } = this.state;
+    const mine = this.#myTaps(now).map((tap) => tap.topicId);
+    return [
+      ...taps.filter((tap) => mine.includes(tap.topicId)).map((tap) => tap.person),
+      ...groups
+        .filter((group) => group.status !== "closed" && mine.includes(group.topicId))
+        .flatMap((group) => group.members),
+      ...this.#aboutToTap(),
+    ];
+  }
+
+  #aboutToTap(): number[] {
+    return this.state.queue.flatMap(({ event }) => (event.kind === "tap" ? [event.person] : []));
   }
 }

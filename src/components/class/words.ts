@@ -5,6 +5,11 @@ export function groupTitle(topic: string | null): string {
   return topic === null ? "A first-day group" : `A group on ${topic}`;
 }
 
+/** On a list, where it says what the group is about and nothing else. */
+export function topicTitle(topic: string | null): string {
+  return topic ?? "First-day group";
+}
+
 export function yourGroupTitle(topic: string | null): string {
   return topic === null ? "Your first-day group" : `Your group on ${topic}`;
 }

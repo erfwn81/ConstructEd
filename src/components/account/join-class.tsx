@@ -1,14 +1,16 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { LONGEST_NAME } from "@/core/message-rules.ts";
 import { signOut, useSession, type Session } from "@/data/live/session.ts";
 import { ask, outcomeOf, supabase, wordsFor } from "@/data/live/supabase.ts";
-import { useLoad } from "@/data/live/use-load.ts";
+import { useLoad } from "@/data/use-load.ts";
 import { useAction } from "@/data/use-action.ts";
 import { Button, ButtonLink } from "../ui/button.tsx";
 import { Problem } from "../ui/sheet.tsx";
 import { SheetPage } from "../ui/sheet-page.tsx";
+import { TextField } from "../ui/text-field.tsx";
 import { NamePicker, useNameChoice } from "./name-picker.tsx";
 import { SignInForm, Working } from "./sign-in.tsx";
 
@@ -17,7 +19,9 @@ interface ClassAtTheDoor {
   room: string | null;
   meets: string | null;
   endings: string[];
-  /** Set when this student already has a seat. */
+  /** The link is a teacher's invitation. */
+  asTeacher: boolean;
+  /** Set when this person is in the class already. */
   joinedId: string | null;
 }
 
@@ -109,9 +113,16 @@ function Door({ link, session }: { link: string; session: Session | null }) {
   return (
     <JoinPage course={course}>
       {joinedId ? (
-        <Working>You already have a seat. Opening the class</Working>
+        <Working>You&apos;re in this class already. Opening it</Working>
       ) : !session ? (
-        <SignInForm link={link} hint={`This class is for ${course.endings.join(" or ")} addresses.`} />
+        <SignInForm
+          link={link}
+          hint={
+            course.asTeacher
+              ? "Use the address that your invitation was sent to."
+              : `This class is for ${course.endings.join(" or ")} addresses.`
+          }
+        />
       ) : result.addressProblem ? (
         <>
           <h2 className="text-2xl leading-tight font-extrabold">That email can&apos;t join</h2>
@@ -121,26 +132,46 @@ function Door({ link, session }: { link: string; session: Session | null }) {
           </Button>
         </>
       ) : (
-        <TakeASeat link={link} />
+        <>
+          {course.asTeacher ? <JoinAsTeacher link={link} /> : <TakeASeat link={link} />}
+          <p className="mt-6 flex flex-wrap items-center gap-x-3 text-[15px] wrap-anywhere">
+            Signed in as {session.email}
+            <button
+              type="button"
+              onClick={signOut}
+              className="min-h-11 rounded-full font-bold text-deep underline underline-offset-4 hover:no-underline"
+            >
+              Use another email
+            </button>
+          </p>
+        </>
       )}
     </JoinPage>
   );
 }
 
-function TakeASeat({ link }: { link: string }) {
+/** Joins under a name, then opens the class. */
+function useJoin(link: string) {
   const router = useRouter();
+  const { run, ...rest } = useAction();
+  const join = (name: { p_kind: string; p_shown_name: string }) =>
+    run(() =>
+      outcomeOf(
+        ask<string>(supabase(), "join_class", { p_link: link, ...name }).then((id) => router.replace(`/class?id=${id}`)),
+      ),
+    );
+  return { ...rest, join };
+}
+
+function TakeASeat({ link }: { link: string }) {
   const names = useNameChoice(link);
-  const { busy, problem, run } = useAction();
-  const join = async () => {
-    const id = await ask<string>(supabase(), "join_class", { p_link: link, ...names.asArguments() });
-    router.replace(`/class?id=${id}`);
-  };
+  const { busy, problem, join } = useJoin(link);
   return (
     <form
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        if (!busy) void run(() => outcomeOf(join()));
+        if (!busy) void join(names.asArguments());
       }}
     >
       <NamePicker names={names} />
@@ -148,6 +179,47 @@ function TakeASeat({ link }: { link: string }) {
         <Problem>{problem}</Problem>
         <Button type="submit" look="deep" className="min-h-13 w-full text-lg" disabled={busy}>
           {busy ? "Taking your seat" : "Join the class"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** A teacher has no nickname to pick, but should know what they can see before they go in. */
+function JoinAsTeacher({ link }: { link: string }) {
+  const [name, setName] = useState("");
+  const { busy, problem, join, clearProblem } = useJoin(link);
+  return (
+    <form
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!busy) void join({ p_kind: "teacher", p_shown_name: name });
+      }}
+    >
+      <h2 className="text-2xl leading-tight font-extrabold">You&apos;re invited as a teacher</h2>
+      <p className="mt-1.5">
+        You can read and write in the class chat from the moment you join. The chat says that you joined, so the class
+        knows who is reading.
+      </p>
+      <p className="mt-3 mb-6">
+        You won&apos;t see older messages, small groups, private messages or who is behind a nickname.
+      </p>
+      <TextField
+        label="Your name, the way your class knows it"
+        hint="It always stands next to a Teacher label."
+        autoComplete="name"
+        maxLength={LONGEST_NAME}
+        value={name}
+        onChange={(event) => {
+          setName(event.target.value);
+          clearProblem();
+        }}
+      />
+      <div className="mt-6">
+        <Problem>{problem}</Problem>
+        <Button type="submit" look="deep" className="min-h-13 w-full text-lg" disabled={busy || name.trim() === ""}>
+          {busy ? "Joining" : "Join as a teacher"}
         </Button>
       </div>
     </form>

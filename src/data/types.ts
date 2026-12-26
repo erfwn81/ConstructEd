@@ -13,7 +13,16 @@ import type { MeetingOption } from "@/core/meeting.ts";
 export interface Identity {
   id: string;
   name: string;
-  kind: "nickname" | "real";
+  /** A teacher always goes by their real name. */
+  kind: "nickname" | "real" | "teacher";
+}
+
+/** What a tap on someone's name shows. */
+export interface Person extends Identity {
+  /** A nickname's tags are left out until three people in the class share them. */
+  tags: string[];
+  /** Whether they were asked to help look after the class. Only its owner is told. */
+  helping: "asked" | "yes" | null;
 }
 
 export interface ChatMessage {
@@ -22,9 +31,10 @@ export interface ChatMessage {
   mine: boolean;
   /**
    * Why the words are left out, if they are: this student reported them, enough
-   * people did, or whoever looks after the class removed them.
+   * people did, or whoever looks after the class removed them. "joined" has no
+   * words: it marks where a teacher or a new group member began to read.
    */
-  state: "shown" | "reported" | "hidden" | "removed";
+  state: "shown" | "reported" | "hidden" | "removed" | "joined";
   /** Empty unless the message is shown. Hidden words never reach the browser. */
   text: string;
   sentAt: number;
@@ -58,6 +68,8 @@ export interface GroupSeat {
   identity: Identity;
   isMe: boolean;
   getsIt: boolean;
+  /** Under the same rule as in Person. */
+  tags: string[];
   /** Set for every seat at once, when everyone has agreed. Null until then. */
   realName: string | null;
 }
@@ -86,7 +98,7 @@ export interface StudyGroup {
   status: "gathering" | "open";
   seats: GroupSeat[];
   sharedTimes: FreeTime[];
-  /** Null until this chat has loaded, which starts with openGroupChat. */
+  /** Null until this chat has loaded, which starts with openChat. */
   messages: ChatMessage[] | null;
   hasOlderMessages: boolean;
   meeting: GroupMeeting | null;
@@ -97,12 +109,46 @@ export interface StudyGroup {
   };
 }
 
+/** A group with a seat left. Who is in it only shows after joining. */
+export interface OpenGroup {
+  id: string;
+  topic: string | null;
+  /** How many of its four seats are taken. */
+  taken: number;
+  sharedTimes: FreeTime[];
+  someoneGetsIt: boolean;
+  /** Set once the group has agreed on it. */
+  meets: { date: string; time: string } | null;
+}
+
+export interface PrivateChat {
+  id: string;
+  person: Identity;
+  /** The student's own name in this chat. It stays the one the chat began with. */
+  as: Identity;
+  /** "waiting" until they say yes, whatever the reason. "request" when it's this student's turn to. */
+  status: "open" | "waiting" | "request";
+  /** Something arrived since this student last looked. */
+  isNew: boolean;
+  lastAt: number;
+  /** Null until this chat has loaded, which starts with openChat. */
+  messages: ChatMessage[] | null;
+  hasOlderMessages: boolean;
+}
+
 export interface ClassSnapshot {
   course: { id: string; name: string; when: string | null; people: number };
+  /** A teacher sees the class chat and nothing else. Everything below is empty for them. */
+  role: "student" | "owner" | "teacher";
   me: Identity & {
     freeTimes: FreeTime[];
     /** What to offer in the "show my name" box. */
     realName: string;
+    /** All of them, also the ones that others can't see yet. */
+    tags: string[];
+    /** Null in the demo, which sends none. */
+    emailsOn: boolean | null;
+    privateIsOn: boolean;
   };
   topics: LitTopic[];
   /** How many people want a first-day group, or null below three. */
@@ -112,6 +158,12 @@ export interface ClassSnapshot {
   hasOlderMessages: boolean;
   suggestion: GroupSuggestion | null;
   groups: StudyGroup[];
+  /** Groups to join without waiting for a suggestion. */
+  openGroups: OpenGroup[];
+  /** Newest first. */
+  privateChats: PrivateChat[];
+  /** The names by which this student was asked to help look after the class. */
+  helping: (Identity & { accepted: boolean })[];
   /** Whoever made the class can turn its chat off and keep the buttons and groups. */
   chatIsOn: boolean;
   /** When a pause for every chat ends, such as one for an exam. Null when there is none. */
@@ -119,18 +171,20 @@ export interface ClassSnapshot {
   iAmMuted: boolean;
   /** Names this student blocked. */
   blocked: Identity[];
-  /** What classmates open to join. Null in the demo, which nobody else can join. */
+  /** What classmates open to join. Null for a teacher, and in the demo, which nobody else can join. */
   shareLink: string | null;
   /** Reported messages to look at. Null for anyone who doesn't look after the class. */
   reportsToReview: number | null;
   /** False while the class can't be reached. What is on screen may be old. */
   isOnline: boolean;
+  /** Goes up when anything but the messages may have changed. The settings load again with it. */
+  version: number;
 }
 
 /** Every action says whether it worked. A refusal carries words to show the student. */
 export type Outcome = { ok: true } | { ok: false; message: string };
 
-/** What whoever looks after a class can do. None of it says who a nickname is. */
+/** What the owner and the helpers of a class can do. None of it says who a nickname is. */
 export interface LookingAfter {
   /** A fresh copy every time. It isn't part of the snapshot, because few people need it. */
   loadSettings(): Promise<ClassSettings>;
@@ -141,9 +195,17 @@ export interface LookingAfter {
   unmutePerson(identityId: string): Promise<Outcome>;
   /** Stops all writing in the class. Null ends the pause. */
   pauseChat(minutes: number | null): Promise<Outcome>;
+
+  // The rest is for the owner. The server refuses a helper.
   setClassChat(isOn: boolean): Promise<Outcome>;
   replaceLink(): Promise<Outcome>;
   saveDetails(details: ClassDetails): Promise<Outcome>;
+  askToHelp(identityId: string): Promise<Outcome>;
+  removeHelper(identityId: string): Promise<Outcome>;
+  inviteTeacher(email: string): Promise<Outcome>;
+  cancelInvitation(invitationId: string): Promise<Outcome>;
+  /** Their messages go with them. */
+  removeTeacher(identityId: string): Promise<Outcome>;
 }
 
 export interface ClassDetails {
@@ -160,7 +222,7 @@ export interface ReportedMessage {
   author: Identity;
   text: string;
   sentAt: number;
-  inGroup: boolean;
+  where: "class" | "group" | "private";
   isHidden: boolean;
   /** How many people gave each reason. Never who. */
   reasons: Partial<Record<ReportReason, number>>;
@@ -170,16 +232,34 @@ export interface LoggedAction {
   id: number;
   at: number;
   by: "you" | "owner" | "helper";
+  /** The name a helper was asked by. Null for the owner, who a helper may not know. */
+  helper: string | null;
   action: string;
   about: string | null;
   detail: string | null;
 }
 
 export interface ClassSettings {
-  details: ClassDetails;
   reports: ReportedMessage[];
   muted: Identity[];
   log: LoggedAction[];
+  /** Null for a helper. */
+  forOwner: OwnerSettings | null;
+}
+
+export interface OwnerSettings {
+  details: ClassDetails;
+  helpers: (Identity & { accepted: boolean })[];
+  teachers: Identity[];
+  /** Addresses that the owner typed. Each one is gone once the teacher has joined. */
+  invitations: TeacherInvitation[];
+}
+
+export interface TeacherInvitation {
+  id: string;
+  email: string;
+  /** The page that lets this one address in as a teacher. */
+  link: string;
 }
 
 export interface ClassData {
@@ -189,13 +269,22 @@ export interface ClassData {
   /** Returns the same object until something changes. */
   readonly getSnapshot: () => ClassSnapshot;
 
-  sendMessage(text: string): Promise<Outcome>;
-  /** Null means the class chat. */
-  loadOlderMessages(groupId: string | null): Promise<Outcome>;
+  // A chat is the class chat, which is null, or the id of a group or a private chat.
+  sendMessage(chatId: string | null, text: string): Promise<Outcome>;
+  loadOlderMessages(chatId: string | null): Promise<Outcome>;
+  /** Call this when a group or a private chat comes on screen. */
+  openChat(chatId: string): void;
   reportMessage(messageId: string, reason: ReportReason): Promise<Outcome>;
+
+  /** Null when nobody here goes by it. */
+  lookAtPerson(identityId: string): Promise<Person | null>;
   /** A block hides one name, and keeps the person behind it out of the student's groups. */
   blockPerson(identityId: string): Promise<Outcome>;
   unblockPerson(identityId: string): Promise<Outcome>;
+  /** The first message to someone. It stays the only one until they say yes. */
+  writePrivately(identityId: string, text: string): Promise<Outcome>;
+  /** Nobody is told about a no. */
+  answerPrivateRequest(chatId: string, accept: boolean): Promise<Outcome>;
 
   /** Up to three similar things classmates already wrote. */
   findSimilarTopics(text: string): Promise<TopicSuggestion[]>;
@@ -208,13 +297,21 @@ export interface ClassData {
   saveFreeTimes(times: readonly FreeTime[]): Promise<Outcome>;
 
   answerSuggestion(groupId: string, accept: boolean): Promise<Outcome>;
+  joinOpenGroup(groupId: string): Promise<Outcome>;
   leaveGroup(groupId: string): Promise<Outcome>;
-  /** Call this when a group comes on screen. */
-  openGroupChat(groupId: string): void;
-  sendGroupMessage(groupId: string, text: string): Promise<Outcome>;
   answerMeeting(groupId: string, meetingId: string, answer: "yes" | "another"): Promise<Outcome>;
   /** A name agrees to show it. Null takes the agreement back while names are still hidden. */
   agreeToNames(groupId: string, realName: string | null): Promise<Outcome>;
+
+  // What a student can set about themselves.
+  /** One way only. Everything from before stays with the nickname, and nothing links the two. */
+  switchToRealName(name: string): Promise<Outcome>;
+  saveTags(tags: readonly string[], major: string): Promise<Outcome>;
+  setPrivateMessages(isOn: boolean): Promise<Outcome>;
+  /** Real classes only, and for all classes of this student at once. */
+  setEmails?(isOn: boolean): Promise<Outcome>;
+  /** Real classes only. A no also works later on, to stop helping. */
+  answerHelpRequest?(identityId: string, accept: boolean): Promise<Outcome>;
 
   /** Real classes only. The server refuses everyone who doesn't look after the class. */
   readonly lookingAfter?: LookingAfter;
@@ -225,6 +322,7 @@ export interface ClassData {
 export interface ClassLinks {
   class: string;
   group(groupId: string): string;
-  /** Null in the demo, which has nothing to set. */
-  settings: string | null;
+  /** All private chats, one of them, or the one with a person, who may not have been written to yet. */
+  privately(which?: { chat: string } | { person: string }): string;
+  settings: string;
 }

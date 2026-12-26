@@ -1,7 +1,7 @@
 import { pickOne, type Random } from "@/core/random.ts";
 import { findSimilar } from "@/core/similar.ts";
-import { ANY_TOPIC, CLASS_REPLIES, GROUP_REPLIES, TOPICS } from "./content.ts";
-import { ME, type DemoGroup, type DemoState } from "./state.ts";
+import { ANY_TOPIC, CLASS_REPLIES, GROUP_REPLIES, PRIVATE_REPLIES, TOPICS } from "./content.ts";
+import { ME, type DemoGroup, type DemoPrivateChat, type DemoState } from "./state.ts";
 
 /** Simple word spotting. The demo has no language model, and says so on its label. */
 const HELLO = /^(hi+|hey+|hello|yo|hiya|good (morning|afternoon|evening))\b/i;
@@ -28,6 +28,23 @@ export function chooseClassReply(text: string, state: DemoState, random: Random,
     first ? CLASS_REPLIES.other : [],
   ];
   const lines = choices.map(unused).find((left) => left.length > 0);
+  return lines ? pickOne(random, lines) : null;
+}
+
+/** What the other person in a private chat says back, or null when they have run out of words. */
+export function choosePrivateReply(text: string, chat: DemoPrivateChat, state: DemoState, random: Random): string | null {
+  const choices = [
+    // Whatever the visitor wrote first, this is the yes to it.
+    chat.status === "waiting" ? PRIVATE_REPLIES.first : [],
+    HELLO.test(text) && text.trim().length < 25 ? PRIVATE_REPLIES.hello : [],
+    THANKS.test(text) ? PRIVATE_REPLIES.thanks : [],
+    MEETING.test(text) ? PRIVATE_REPLIES.meeting : [],
+    text.includes("?") ? PRIVATE_REPLIES.question : [],
+    PRIVATE_REPLIES.other,
+  ];
+  const lines = choices
+    .map((options) => options.filter((line) => !state.saidLines.includes(`${chat.id} ${line}`)))
+    .find((left) => left.length > 0);
   return lines ? pickOne(random, lines) : null;
 }
 

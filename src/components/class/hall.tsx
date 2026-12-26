@@ -17,7 +17,15 @@ import { freeTogether, groupTitle, helpSentence, peopleCount } from "./words.ts"
  * The blue part of the class screen. It shows one thing at a time: who is lost,
  * then that a group is being found, then the group itself.
  */
-export function Hall({ onNeedTimes, onJoined }: { onNeedTimes: () => void; onJoined: (groupId: string) => void }) {
+export function Hall({
+  onNeedTimes,
+  onShowOpenGroups,
+  onJoined,
+}: {
+  onNeedTimes: () => void;
+  onShowOpenGroups: () => void;
+  onJoined: (groupId: string) => void;
+}) {
   const snapshot = useClassSnapshot();
   const { course, suggestion } = snapshot;
 
@@ -31,7 +39,7 @@ export function Hall({ onNeedTimes, onJoined }: { onNeedTimes: () => void; onJoi
         <h1 className="text-xl leading-tight font-extrabold lg:text-3xl">{course.name}</h1>
         <p className="shrink-0 text-[15px] text-pale">{peopleCount(course.people)}</p>
       </header>
-      <GroupLinks />
+      <WaysOn onShowOpenGroups={onShowOpenGroups} />
       <div className="lg:my-auto lg:py-6">
         <p role="status" className="sr-only">
           {suggestion ? `${groupTitle(suggestion.topic)} is ready for you to look at.` : ""}
@@ -46,23 +54,49 @@ export function Hall({ onNeedTimes, onJoined }: { onNeedTimes: () => void; onJoi
   );
 }
 
-function GroupLinks() {
-  const { groups } = useClassSnapshot();
+/** From here to the student's own groups, to groups with a seat left, and to private messages. */
+function WaysOn({ onShowOpenGroups }: { onShowOpenGroups: () => void }) {
+  const { groups, privateChats, me } = useClassSnapshot();
   const links = useClassLinks();
-  if (groups.length === 0) return null;
+  const newCount = privateChats.filter((chat) => chat.isNew).length;
+  const privately = (
+    <ButtonLink
+      key="private"
+      href={links.privately()}
+      look={newCount > 0 ? "white" : "outlineOnDeep"}
+      className="shrink-0 px-4 text-[15px]"
+    >
+      {newCount === 0 ? "Private messages" : newCount === 1 ? "New private message" : `${newCount} new private messages`}
+    </ButtonLink>
+  );
   return (
-    <nav aria-label="Your groups" className="no-scrollbar -mx-4 mb-2 flex gap-2 overflow-x-auto px-4 py-1 sm:-mx-6 sm:px-6 lg:mx-0 lg:mb-4 lg:flex-wrap lg:px-0">
-      {groups.map((group) => (
-        <ButtonLink key={group.id} href={links.group(group.id)} look="white" className="shrink-0 px-4">
-          <span aria-hidden="true" className="flex gap-0.5">
-            {group.seats.map((seat) => (
-              <span key={seat.identity.id} className="seat-shape h-3 w-3.5 bg-seat" />
-            ))}
-          </span>
-          {group.topic === null ? "First-day group" : `Group on ${group.topic}`}
-        </ButtonLink>
-      ))}
-    </nav>
+    <div className="no-scrollbar -mx-4 mb-2 flex gap-2 overflow-x-auto px-4 py-1 sm:-mx-6 sm:px-6 short:mb-0.5 lg:mx-0 lg:mb-4 lg:flex-wrap lg:px-0">
+      {/* First in the row while there is something new, where a phone doesn't cut it off. */}
+      {me.privateIsOn && newCount > 0 && privately}
+      {groups.length > 0 && (
+        <nav aria-label="Your groups" className="flex shrink-0 gap-2 lg:shrink lg:flex-wrap">
+          {groups.map((group) => (
+            <ButtonLink key={group.id} href={links.group(group.id)} look="white" className="shrink-0 px-4 text-[15px]">
+              <span aria-hidden="true" className="flex gap-0.5">
+                {group.seats.map((seat) => (
+                  <span key={seat.identity.id} className="seat-shape h-3 w-3.5 bg-seat" />
+                ))}
+              </span>
+              {group.topic === null ? "First-day group" : `Group on ${group.topic}`}
+            </ButtonLink>
+          ))}
+        </nav>
+      )}
+      <Button
+        look="outlineOnDeep"
+        className="shrink-0 px-4 text-[15px]"
+        aria-haspopup="dialog"
+        onClick={onShowOpenGroups}
+      >
+        Open groups
+      </Button>
+      {me.privateIsOn && newCount === 0 && privately}
+    </div>
   );
 }
 
@@ -85,7 +119,7 @@ function SeatsAndTopics({ snapshot, onNeedTimes }: { snapshot: ClassSnapshot; on
         lostOn={shown?.label ?? null}
         imLost={taps.lost !== null && taps.lost.topicId === shown?.id}
         seed={`${course.id} ${me.id}`}
-        className="mx-auto block max-h-[21dvh] min-h-28 w-full short:min-h-20 short:max-h-[17dvh] lg:max-h-[48dvh]"
+        className="mx-auto block max-h-[18dvh] min-h-28 w-full short:min-h-20 short:max-h-[17dvh] lg:max-h-[48dvh]"
       />
       <div className="mt-3 short:mt-1.5 lg:mt-6">
         <Headline shown={shown} lostOn={taps.lost?.label ?? null} waiting={waitingFor !== null} onNeedTimes={onNeedTimes} />

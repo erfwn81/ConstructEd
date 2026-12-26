@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, expectAccessible, joinClass, makeClass, test, type Student } from "./helpers.ts";
+import { Classmate, expect, expectAccessible, joinClass, makeClass, test, type Student } from "./helpers.ts";
 
 const pickTimes = async (page: Page) => {
   await page.getByRole("button", { name: "Tuesday evening" }).click();
@@ -77,5 +77,53 @@ test("four students go from a link to a study group with names", async ({ newStu
       for (const name of names) await expect(page.getByRole("region", { name: "Your group" })).toContainText(name);
     }
     await expectAccessible(owner.page, "group");
+  });
+});
+
+test("a group with a seat left takes one more, who reads from there on", async ({ newStudent }) => {
+  const newcomer = await newStudent();
+  const { page } = newcomer;
+  const link = await makeClass(newcomer, "Biology 102");
+  const three = await Promise.all([Classmate.join(link), Classmate.join(link), Classmate.join(link)]);
+  const [first, second, helper] = three as [Classmate, Classmate, Classmate];
+  const topicId = await first.tap("lost", { p_new_topic: "osmosis" });
+  await second.tap("lost", { p_topic_id: topicId });
+  await helper.tap("gets", { p_topic_id: topicId });
+  for (const classmate of three) {
+    await classmate.call("save_free_times", { p_class_id: classmate.classId, p_times: ["tue-eve", "thu-day"] });
+  }
+  await first.findGroups();
+  const groupId = (await first.look()).suggestion!.id;
+  for (const classmate of three) await classmate.call("answer_suggestion", { p_group_id: groupId, p_accept: true });
+  await first.call("send_message", { p_class_id: first.classId, p_text: "Between the three of us", p_chat_id: groupId });
+
+  await test.step("the list says what it is about, and never who is in it", async () => {
+    await page.getByRole("button", { name: "Open groups" }).click();
+    const list = page.getByRole("dialog");
+    await expect(list.getByRole("heading", { name: "osmosis, 3 of 4" })).toBeVisible();
+    await expect(list).toContainText("Someone there gets it. Free Tuesday evening and Thursday daytime.");
+    for (const classmate of three) await expect(list).not.toContainText((await classmate.look()).me.name);
+    await expectAccessible(page, "open groups");
+  });
+
+  await test.step("it disappears for times that don't fit, and comes back for ones that do", async () => {
+    await page.getByRole("button", { name: "Only show groups that fit my times" }).click();
+    await page.getByRole("button", { name: "Monday daytime" }).click();
+    await page.getByRole("button", { name: "Show the groups that fit" }).click();
+    await expect(page.getByText("No group with a seat left fits your times right now.")).toBeVisible();
+    await page.getByRole("button", { name: "Change my free times" }).click();
+    await page.getByRole("button", { name: "Thursday daytime" }).click();
+    await page.getByRole("button", { name: "Show the groups that fit" }).click();
+    await page.getByRole("button", { name: "Join osmosis, 3 of 4" }).click();
+  });
+
+  await test.step("the newcomer has a seat, and none of the older messages", async () => {
+    await expect(page.getByRole("region", { name: "Your group" }).getByRole("listitem")).toHaveCount(4);
+    const chat = page.getByRole("log");
+    await expect(chat).toContainText("You joined.");
+    await second.call("send_message", { p_class_id: second.classId, p_text: "Welcome!", p_chat_id: groupId });
+    await expect(chat).toContainText("Welcome!");
+    await expect(chat).not.toContainText("Between the three of us");
+    await expect(page.getByText("Names appear when everyone agrees")).toBeVisible();
   });
 });

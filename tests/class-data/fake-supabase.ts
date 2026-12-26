@@ -3,14 +3,32 @@ import { vi } from "vitest";
 import type { ClassSnapshot } from "../../src/data/types.ts";
 import { LiveClassData } from "../../src/data/live/live-class-data.ts";
 import findGroups from "../../supabase/functions/find-groups/index.ts";
+import sendEmails from "../../supabase/functions/send-emails/index.ts";
 import similarTopics from "../../supabase/functions/similar-topics/index.ts";
 import { Refusal, TestDatabase, type Student } from "../db/database.ts";
 
 const SECRET_KEY = "sb_secret_test";
+const EMAIL_SERVICE = "http://mail.test/batch";
 const FUNCTIONS: Record<string, { fetch(request: Request): Promise<Response> }> = {
   "find-groups": findGroups,
+  "send-emails": sendEmails,
   "similar-topics": similarTopics,
 };
+
+/** Stands in for the wording model: texts mean the same when they share these numbers. */
+const MEANINGS: Record<string, number> = { osmosis: 0, "why water moves": 0, "napoleon's wars": 1 };
+class Session {
+  async run(text: string): Promise<number[]> {
+    const place = MEANINGS[text] ?? 2 + (text.length % 300);
+    return Array.from({ length: 384 }, (_, i) => (i === place ? 1 : 0));
+  }
+}
+
+export interface SentEmail {
+  to: string[];
+  subject: string;
+  text: string;
+}
 
 /**
  * A Supabase project without the network: the real migrations, the real Edge
@@ -21,6 +39,9 @@ export class FakeSupabase {
   readonly browsers = new Set<FakeBrowser>();
   /** Edge Functions that are down. */
   readonly broken = new Set<string>();
+  /** Everything the email service was asked to send. */
+  readonly emails: SentEmail[] = [];
+  readonly #running = new Set<Promise<Response>>();
 
   private constructor(db: TestDatabase) {
     this.db = db;
@@ -38,9 +59,19 @@ export class FakeSupabase {
     const settings: Record<string, string> = {
       SUPABASE_URL: "http://db.test",
       SUPABASE_SECRET_KEYS: JSON.stringify({ default: SECRET_KEY }),
+      SB_REGION: "test",
+      EMAIL_API_KEY: "key",
+      EMAIL_API_URL: EMAIL_SERVICE,
+      EMAIL_FROM: "Rowmate <hello@rowmate.test>",
+      APP_URL: "https://rowmate.test",
     };
     vi.stubGlobal("Deno", { env: { get: (name: string) => settings[name] } });
+    vi.stubGlobal("Supabase", { ai: { Session } });
     vi.stubGlobal("fetch", async (url: string, { headers, body }: { headers: Record<string, string>; body: string }) => {
+      if (url === EMAIL_SERVICE) {
+        this.emails.push(...(JSON.parse(body) as SentEmail[]));
+        return Response.json({ data: [] });
+      }
       const name = url.replace("http://db.test/rest/v1/rpc/", "");
       const args = JSON.parse(body) as Record<string, unknown>;
       try {
@@ -54,6 +85,17 @@ export class FakeSupabase {
         return new Response((error as Error).message, { status: 400 });
       }
     });
+  }
+
+  async runFunction(name: string, request: Request): Promise<Response> {
+    const running = FUNCTIONS[name]!.fetch(request);
+    this.#running.add(running);
+    return running.finally(() => this.#running.delete(running));
+  }
+
+  /** Edge Functions finish what they began, even when nobody waits for the answer. */
+  async settle(): Promise<void> {
+    while (this.#running.size > 0) await Promise.all(this.#running);
   }
 
   async passOnEvents(): Promise<void> {
@@ -97,6 +139,8 @@ export class FakeBrowser {
   readonly received: unknown[] = [];
   data!: LiveClassData;
   disconnect: () => void = () => {};
+  /** The class page heard that this person isn't in the class any more. */
+  isOut = false;
   readonly #channels = new Set<FakeChannel>();
   #isOffline = false;
   /** Requests get through while live events don't, as on some school networks. */
@@ -114,7 +158,9 @@ export class FakeBrowser {
   static async open(project: FakeSupabase, student: Student, classId: string): Promise<FakeBrowser> {
     const browser = new FakeBrowser(project, student);
     browser.data = await LiveClassData.open(browser.client, classId, student.userId);
-    browser.disconnect = browser.data.connect();
+    browser.disconnect = browser.data.connect(() => {
+      browser.isOut = true;
+    });
     await vi.waitFor(() => {
       if (browser.#channels.size < 2) throw new Error("Still connecting");
     });
@@ -202,7 +248,8 @@ export class FakeBrowser {
   async #invoke(name: string, body: unknown) {
     this.asked.push(name);
     if (this.#isOffline || this.project.broken.has(name)) return { data: null, error: new Error("No answer") };
-    const response = await FUNCTIONS[name]!.fetch(
+    const response = await this.project.runFunction(
+      name,
       new Request("http://functions.test", {
         method: "POST",
         headers: { apikey: "sb_publishable_test", Authorization: `Bearer ${this.student.userId}` },

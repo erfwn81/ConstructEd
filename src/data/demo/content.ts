@@ -1,4 +1,5 @@
 /** Everything the simulated classmates are and say. */
+import type { FreeTime } from "@/core/free-times.ts";
 
 export const COURSE = {
   id: "demo-biology",
@@ -25,7 +26,7 @@ export const CLASSMATE_NAMES = [
   "Mina Park", "Ross Turner", "Elena Popov", "Jonah Price", "Kavya Iyer",
 ];
 
-export const TAGS = ["biology major", "commuter", "transfer", "first year", "second year"];
+export const MAJORS = ["Biology", "Nursing", "Psychology", "Undecided"];
 
 export interface DemoTopic {
   id: string;
@@ -144,6 +145,23 @@ export const TOPICS: DemoTopic[] = [
   },
 ];
 
+export interface DemoOpenGroup {
+  /** Null for a first-day group. */
+  topicId: string | null;
+  taken: number;
+  someoneGetsIt: boolean;
+  sharedTimes: readonly FreeTime[];
+  hasMeeting: boolean;
+}
+
+/** Groups with a seat left. Between them they cover the whole week, so one fits whenever the visitor is free. */
+export const OPEN_GROUPS: DemoOpenGroup[] = [
+  { topicId: "osmosis", taken: 2, someoneGetsIt: true, sharedTimes: ["mon-day", "tue-eve", "thu-day"], hasMeeting: false },
+  { topicId: "mitosis-meiosis", taken: 3, someoneGetsIt: true, sharedTimes: ["wed-eve"], hasMeeting: true },
+  { topicId: null, taken: 3, someoneGetsIt: false, sharedTimes: ["mon-eve", "wed-day", "fri-day"], hasMeeting: false },
+  { topicId: "dna-copying", taken: 3, someoneGetsIt: false, sharedTimes: ["tue-day", "thu-eve", "fri-eve"], hasMeeting: false },
+];
+
 /** For a topic that only the visitor knows. */
 export const ANY_TOPIC = {
   asks: [
@@ -181,6 +199,8 @@ export const GROUP_REPLIES = {
   meeting: ["the time up top works for me", "I can do that time"],
 };
 
+/** When the visitor sits down in a group that was already there. */
+export const AFTER_JOINING = ["hi {name}, glad you found us", "welcome, {name}! we kept a seat for you"];
 export const AFTER_NEW_TIME = ["that one's better for me too, honestly", "works for me"];
 export const AFTER_MEETING_SET = ["great, see you {day}", "perfect. I'll save us a table"];
 export const AFTER_NAMES = ["nice to meet you, {name}", "ha, I sit right behind you, {name}"];
@@ -195,6 +215,20 @@ export const CLASS_REPLIES = {
   question: ["I was wondering the same thing", "good question, I'd ask that on Wednesday", "following, I don't know either"],
   lost: ["tap I'm lost, a few of us did", "you're not the only one"],
   other: ["same honestly", "yeah, fair", "I felt that", "agreed"],
+};
+
+/** How a classmate begins, and what they say once the visitor lets them. */
+export const PRIVATE_REQUEST = "hi! do you have notes from Monday? I missed the first half";
+export const AFTER_PRIVATE_YES = ["thank you! no rush, any time before Friday is great"];
+
+export const PRIVATE_REPLIES = {
+  /** A yes to the visitor's first message. */
+  first: ["hey, sure! what's up", "hi! yes, happy to talk", "oh hey, of course"],
+  hello: ["hey!", "hi hi"],
+  thanks: ["any time", "of course", "no problem at all"],
+  meeting: ["I'm usually in the library before class", "after class works for me", "sure, let's do that"],
+  question: ["I think so, but check the slides", "let me look at my notes first", "not sure. want to ask on Wednesday?"],
+  other: ["yeah, makes sense", "ok, good to know", "ha, same here", "sounds good"],
 };
 
 /** Said now and then while the visitor is in the class. */

@@ -27,13 +27,24 @@ export function ShareButton({ look, className, children }: { look: ButtonLook; c
 }
 
 export function ClassLink({ link }: { link: string }) {
+  return (
+    <div>
+      <CopyLink link={link} label="Class link" copied="Copied. Paste it in your class group or an email." />
+      <QrCode text={link} />
+      <p className="mt-1 text-center text-[15px]">Or let them scan this with a phone camera.</p>
+    </div>
+  );
+}
+
+/** A link to look at, copy or hand to the phone's own share sheet. */
+export function CopyLink({ link, label, copied }: { link: string; label: string; copied: string }) {
   const [note, setNote] = useState("");
   const box = useRef<HTMLInputElement>(null);
 
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(link);
-      setNote("Copied. Paste it in your class group or an email.");
+      setNote(copied);
     } catch {
       // Some browsers only copy what is selected.
       box.current?.select();
@@ -43,11 +54,11 @@ export function ClassLink({ link }: { link: string }) {
 
   return (
     <div>
-      <div className="flex gap-2">
+      <div className="mt-2 flex gap-2">
         <input
           ref={box}
           readOnly
-          aria-label="Class link"
+          aria-label={label}
           value={link}
           onFocus={(event) => event.target.select()}
           className="h-12 min-w-0 flex-1 rounded-full border-2 border-seat bg-white px-5 text-[15px] text-ink"
@@ -69,8 +80,6 @@ export function ClassLink({ link }: { link: string }) {
       <p role="status" className="mt-2 min-h-6 text-[15px]">
         {note}
       </p>
-      <QrCode text={link} />
-      <p className="mt-1 text-center text-[15px]">Or let them scan this with a phone camera.</p>
     </div>
   );
 }

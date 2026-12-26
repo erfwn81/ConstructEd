@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ask, outcomeOf, Refusal, supabase, wordsFor } from "@/data/live/supabase.ts";
 import { signOut } from "@/data/live/session.ts";
-import { useLoad } from "@/data/live/use-load.ts";
+import { useLoad } from "@/data/use-load.ts";
 import { useAction } from "@/data/use-action.ts";
 import { Button } from "../ui/button.tsx";
 import { Problem } from "../ui/sheet.tsx";

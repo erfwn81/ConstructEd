@@ -1,11 +1,12 @@
 import type { FreeTime } from "@/core/free-times.ts";
 import { FREE_TIMES } from "@/core/free-times.ts";
-import type { MeetingOption } from "@/core/meeting.ts";
+import { suggestMeeting, wallClock, type MeetingOption } from "@/core/meeting.ts";
 import { pickNickname } from "@/core/nicknames.ts";
-import { createRandom, randomInt, shuffle, type Random } from "@/core/random.ts";
+import { createRandom, pickOne, randomInt, shuffle, type Random } from "@/core/random.ts";
 import type { Wording } from "@/core/similar.ts";
-import type { TapKind } from "../types.ts";
-import { CLASSMATE_NAMES, HISTORY, JUST_NOW, SAMPLE_REAL_NAME, TAGS, TOPICS } from "./content.ts";
+import { OTHER_TAGS, YEARS } from "@/core/tags.ts";
+import type { Identity, PrivateChat, TapKind } from "../types.ts";
+import { CLASSMATE_NAMES, HISTORY, JUST_NOW, MAJORS, MEETING_PLACES, OPEN_GROUPS, SAMPLE_REAL_NAME, TOPICS } from "./content.ts";
 
 /**
  * Everything the demo knows, secrets included: the part a real server would
@@ -19,14 +20,20 @@ export interface DemoState {
   draws: number;
   /** The visitor is person 0. */
   people: DemoPerson[];
+  /** The nickname that the visitor left for their real name. What they did under it stays with it. */
+  oldName: { id: string; name: string; tags: string[] } | null;
   topics: Wording[];
   taps: DemoTap[];
   messages: DemoMessage[];
   /** How many of the oldest messages are not loaded yet. */
   olderMessages: number;
   groups: DemoGroup[];
+  privateChats: DemoPrivateChat[];
+  privateIsOn: boolean;
   /** Sets of people that the visitor turned down, as identity ids. */
   turnedDown: string[][];
+  /** Ids of open groups that didn't let the visitor in. */
+  turnedAway: string[];
   /** Identity ids of classmates that the visitor blocked. */
   blocked: string[];
   /** Ids of messages and topics that the visitor reported. */
@@ -40,16 +47,14 @@ export interface DemoState {
   queue: ScheduledEvent[];
 }
 
-export const STATE_VERSION = 2;
+export const STATE_VERSION = 3;
 export const ME = 0;
 export const MESSAGES_PER_PAGE = 20;
 
-export interface DemoPerson {
-  /** Identity id. Random, so it says nothing about the person. */
-  id: string;
-  nickname: string;
+/** The id, the name and its kind are what the class sees. */
+export interface DemoPerson extends Identity {
+  /** For groups where everyone agreed to show it. */
   realName: string;
-  writesAsRealName: boolean;
   freeTimes: FreeTime[];
   tags: string[];
 }
@@ -64,8 +69,11 @@ export interface DemoTap {
 export interface DemoMessage {
   id: string;
   person: number;
-  text: string;
+  /** Null marks where the visitor joined a group that was already there. */
+  text: string | null;
   sentAt: number;
+  /** From the visitor, under the nickname they have left since. */
+  underOldName?: boolean;
 }
 
 export interface DemoGroup {
@@ -82,6 +90,18 @@ export interface DemoGroup {
   namesShown: boolean;
   /** How much of the topic the helper has explained so far. */
   explained: number;
+  underOldName?: boolean;
+}
+
+/** Between the visitor and one classmate. */
+export interface DemoPrivateChat {
+  id: string;
+  person: number;
+  status: PrivateChat["status"] | "ignored";
+  messages: DemoMessage[];
+  /** How many messages there were when the visitor last looked. */
+  seen: number;
+  underOldName?: boolean;
 }
 
 export type DemoEvent =
@@ -94,7 +114,9 @@ export type DemoEvent =
   | { kind: "group-say"; groupId: string; person: number; text: string }
   | { kind: "explain"; groupId: string }
   | { kind: "meeting-yes"; groupId: string; person: number; round: number }
-  | { kind: "agree-to-names"; groupId: string; person: number };
+  | { kind: "agree-to-names"; groupId: string; person: number }
+  | { kind: "private-request" }
+  | { kind: "private-say"; chatId: string; text: string };
 
 export interface ScheduledEvent {
   at: number;
@@ -111,17 +133,22 @@ export function createDemoState(seed: string, now: number): DemoState {
   const people = createPeople(random);
   const { taps, topics } = createTaps(random, people.length, now);
   const messages = createHistory(random, people, now);
+  const groups = createOpenGroups(random, people, taps, now);
   return {
     version: STATE_VERSION,
     seed,
     draws: 0,
     people,
+    oldName: null,
     topics,
     taps,
     messages,
     olderMessages: Math.max(0, messages.length - MESSAGES_PER_PAGE),
-    groups: [],
+    groups,
+    privateChats: [],
+    privateIsOn: true,
     turnedDown: [],
+    turnedAway: [],
     blocked: [],
     reported: [],
     company: { people: [], freeTime: null },
@@ -132,6 +159,8 @@ export function createDemoState(seed: string, now: number): DemoState {
       background(now + 4_000, 1, taps, people.length, "lost", "osmosis"),
       background(now + 16_000, 2, taps, people.length, "lost", "mitosis-meiosis"),
       { at: now + 7_000, order: 3, event: { kind: "chatter" } },
+      // Late enough to leave the first group alone. It comes sooner once the visitor writes in class chat.
+      { at: now + 180_000, order: 4, event: { kind: "private-request" } },
     ],
   };
 }
@@ -142,16 +171,26 @@ function createPeople(random: Random): DemoPerson[] {
   return names.map((realName, index) => {
     const nickname = pickNickname(random, nicknames);
     nicknames.push(nickname);
+    // About one in five writes under their real name.
+    const isReal = index !== ME && random() < 0.2;
     return {
       id: makeId("seat", random),
-      nickname,
+      name: isReal ? realName : nickname,
+      kind: isReal ? "real" : "nickname",
       realName,
-      // About one in five writes under their real name.
-      writesAsRealName: index !== ME && random() < 0.2,
       freeTimes: index === ME ? [] : shuffle(random, FREE_TIMES).slice(0, randomInt(random, 2, 4)),
-      tags: index === ME ? [] : shuffle(random, TAGS).slice(0, randomInt(random, 0, 2)),
+      tags: index === ME ? [] : pickTags(random),
     };
   });
+}
+
+/** Most people fill in one or two things and leave the rest. */
+function pickTags(random: Random): string[] {
+  return [
+    ...(random() < 0.4 ? [pickOne(random, MAJORS)] : []),
+    ...(random() < 0.5 ? [pickOne(random, YEARS.slice(0, 3))] : []),
+    ...(random() < 0.4 ? [pickOne(random, OTHER_TAGS)] : []),
+  ];
 }
 
 function createTaps(random: Random, people: number, now: number) {
@@ -169,6 +208,42 @@ function createTaps(random: Random, people: number, now: number) {
   tap("first-day", null, 3);
   const topics = TOPICS.map(({ id, label, alsoWritten }): Wording => ({ id, label, alsoWritten }));
   return { taps, topics };
+}
+
+/**
+ * Groups that formed before the visitor came and have a seat left. Everyone in
+ * them is also waiting for something else, so they aren't in the group's topic
+ * twice and the classmates with nothing to do stay free for the visitor.
+ */
+function createOpenGroups(random: Random, people: DemoPerson[], taps: readonly DemoTap[], now: number): DemoGroup[] {
+  const left = shuffle(random, taps);
+  return OPEN_GROUPS.map(({ topicId, taken, someoneGetsIt, sharedTimes, hasMeeting }) => {
+    const members: number[] = [];
+    while (members.length < taken) {
+      const [tap] = left.splice(left.findIndex((each) => each.topicId !== topicId), 1);
+      members.push(tap!.person);
+    }
+    for (const member of members) {
+      const times = new Set([...people[member]!.freeTimes, ...sharedTimes]);
+      people[member]!.freeTimes = FREE_TIMES.filter((time) => times.has(time));
+    }
+    const option = suggestMeeting({ sharedTimes, places: MEETING_PLACES, now: wallClock(now) })!;
+    return {
+      id: makeId("group", random),
+      topicId,
+      members,
+      helpers: someoneGetsIt ? members.slice(0, 1) : [],
+      sharedTimes: [...sharedTimes],
+      status: "open",
+      accepted: [...members],
+      messages: [],
+      // Without a meeting yet, one of them still has to say yes.
+      meeting: { round: 0, option, yes: hasMeeting ? [...members] : members.slice(1), isSet: hasMeeting },
+      nameVotes: [],
+      namesShown: false,
+      explained: 0,
+    };
+  });
 }
 
 function createHistory(random: Random, people: readonly DemoPerson[], now: number): DemoMessage[] {

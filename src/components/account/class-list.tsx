@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { signOut } from "@/data/live/session.ts";
 import { ask, supabase, wordsFor } from "@/data/live/supabase.ts";
-import { useLoad } from "@/data/live/use-load.ts";
+import { useLoad } from "@/data/use-load.ts";
 import { Button, ButtonLink } from "../ui/button.tsx";
 import { Problem } from "../ui/sheet.tsx";
 import { SignedIn, Working } from "./sign-in.tsx";

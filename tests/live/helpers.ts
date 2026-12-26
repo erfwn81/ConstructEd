@@ -31,6 +31,15 @@ export const test = base.extend<{ newStudent: (email?: string) => Promise<Studen
 
 export { expect, expectAccessible };
 
+/** The part of the server's answer that these tests read. */
+interface ClassAnswer {
+  me: { id: string; name: string };
+  taps: Record<"lost" | "gets", { topicId: string } | null>;
+  suggestion: { id: string } | null;
+  groups: { id: string }[];
+  privateChats: { id: string; status: string }[];
+}
+
 let people = 0;
 export function newEmail(host = "unc.edu"): string {
   people += 1;
@@ -85,6 +94,16 @@ export async function joinClass(student: Student, link: string): Promise<string>
   return (await box.getAttribute("placeholder"))!.replace("Write as ", "");
 }
 
+/** Sends a message. These tests type faster than one message every few seconds, so it presses Send until it's gone. */
+export async function send(page: Page, text: string): Promise<void> {
+  const box = page.getByRole("textbox", { name: /^Write as/ });
+  await box.fill(text);
+  await expect(async () => {
+    await page.getByRole("button", { name: "Send" }).click({ timeout: 1000 });
+    await expect(page.getByRole("log").getByText(text)).toBeVisible({ timeout: 1000 });
+  }).toPass();
+}
+
 /** A classmate without a browser, who uses the same functions as the app. */
 export class Classmate {
   readonly #client: SupabaseClient;
@@ -116,10 +135,31 @@ export class Classmate {
   }
 
   say(text: string): Promise<{ id: string }> {
-    return this.call("send_message", { p_class_id: this.classId, p_text: text, p_group_id: null });
+    return this.call("send_message", { p_class_id: this.classId, p_text: text, p_chat_id: null });
   }
 
-  async getLost(text: string): Promise<void> {
-    await this.call("tap", { p_class_id: this.classId, p_kind: "lost", p_topic_id: null, p_new_topic: text });
+  /** Taps on new words, or on what a classmate wrote. Returns the topic, so that others can tap it too. */
+  async tap(kind: "lost" | "gets", on: { p_new_topic: string } | { p_topic_id: string }): Promise<string> {
+    await this.call("tap", { p_class_id: this.classId, p_kind: kind, ...on });
+    return (await this.look()).taps[kind]!.topicId;
+  }
+
+  /** Has the server look for groups, the way the app does after a tap. */
+  async findGroups(): Promise<void> {
+    const { error } = await this.#client.functions.invoke("find-groups", { body: { classId: this.classId } });
+    if (error) throw error;
+  }
+
+  /** Who writes under this name, as anyone in the class can find out: from a message. */
+  async idOf(name: string): Promise<string> {
+    const { messages } = await this.call<{ messages: { author: { id: string; name: string } }[] }>("get_messages", {
+      p_class_id: this.classId,
+    });
+    return messages.find(({ author }) => author.name === name)!.author.id;
+  }
+
+  /** What the app would show this classmate. */
+  look(): Promise<ClassAnswer> {
+    return this.call("get_class", { p_class_id: this.classId });
   }
 }

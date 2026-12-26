@@ -17,19 +17,22 @@ import { NamesPanel } from "./names-panel.tsx";
 export function GroupScreen({ groupId }: { groupId: string | null }) {
   const data = useClassData();
   const links = useClassLinks();
-  const { groups, me } = useClassSnapshot();
+  const { groups } = useClassSnapshot();
   const group = groups.find(({ id }) => id === groupId);
   const isOpen = group?.status === "open";
   const keepFocus = useKeepFocus<HTMLElement>();
 
   useEffect(() => {
-    if (groupId && isOpen) data.openGroupChat(groupId);
+    if (groupId && isOpen) data.openChat(groupId);
   }, [data, groupId, isOpen]);
 
   const names = useMemo(
     () => new Map(group?.seats.flatMap((seat) => (seat.realName ? [[seat.identity.id, seat.realName] as const] : []))),
     [group?.seats],
   );
+
+  // The student may use another name in the class by now. In here it stays the one they came with.
+  const mine = group?.seats.find((seat) => seat.isMe);
 
   if (!group) {
     return (
@@ -92,7 +95,7 @@ export function GroupScreen({ groupId }: { groupId: string | null }) {
             {group.meeting && <MeetingCard groupId={group.id} meeting={group.meeting} />}
             {group.messages ? (
               <ChatLog
-                label="Group chat"
+                where="group"
                 messages={group.messages}
                 names={names}
                 onLoadOlder={group.hasOlderMessages ? () => void data.loadOlderMessages(group.id) : undefined}
@@ -104,7 +107,10 @@ export function GroupScreen({ groupId }: { groupId: string | null }) {
               </p>
             )}
             <div className="pb-safe px-4 pt-2 sm:px-6">
-              <WriteBox writeAs={names.get(me.id) ?? me.name} onSend={(text) => data.sendGroupMessage(group.id, text)} />
+              <WriteBox
+                writeAs={mine?.realName ?? mine?.identity.name ?? ""}
+                onSend={(text) => data.sendMessage(group.id, text)}
+              />
             </div>
           </>
         ) : (
