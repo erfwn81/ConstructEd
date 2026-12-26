@@ -1,5 +1,8 @@
 import type { MetadataRoute } from "next";
 
+/** Written once, while building. */
+export const dynamic = "force-static";
+
 export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Rowmate",

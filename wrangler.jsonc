@@ -1,0 +1,11 @@
+// Where the app is served from. "npm run deploy" builds it and sends it here.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "rowmate",
+  "compatibility_date": "2026-12-01",
+  // Only files, and no code that runs on Cloudflare. Those requests are free.
+  "assets": {
+    "directory": "./out",
+    "not_found_handling": "404-page"
+  }
+}

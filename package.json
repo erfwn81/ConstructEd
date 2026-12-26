@@ -4,12 +4,12 @@
   "private": true,
   "description": "Walk into class knowing nobody, tap one button, and leave with a study group.",
   "engines": {
-    "node": "^22.13.0 || ^24.0.0"
+    "node": "^22.19.0 || ^24.0.0"
   },
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
+    "build": "next build && node scripts/write-headers.mts",
+    "start": "wrangler dev",
     "lint": "eslint --max-warnings 0",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
@@ -18,7 +18,8 @@
     "supabase": "supabase start -x studio,logflare,vector,storage-api,imgproxy,postgres-meta,supavisor",
     "supabase:push": "supabase db push --remote && supabase functions deploy --use-api && supabase config push",
     "test:live": "playwright test -c playwright.live.config.ts --trace off",
-    "check": "npm run typecheck && npm run lint && npm run test && npm run build"
+    "check": "npm run typecheck && npm run lint && npm run test && npm run build",
+    "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.121.0",
@@ -30,6 +31,7 @@
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
     "@electric-sql/pglite": "0.6.4",
+    "@next/env": "16.5.3",
     "@playwright/test": "1.63.0",
     "@tailwindcss/turbopack": "4.3.5",
     "@types/node": "24.19.5",
@@ -41,6 +43,7 @@
     "supabase": "3.8.0",
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "wrangler": "4.177.0"
   }
 }
