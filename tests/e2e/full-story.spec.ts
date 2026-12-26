@@ -29,7 +29,7 @@ test("a judge alone goes from lost to names in under two minutes", async ({ page
   const suggested = await readSeats(page);
   expect(suggested.length).toBeGreaterThanOrEqual(3);
   expect(suggested.length).toBeLessThanOrEqual(4);
-  expect(suggested.filter((seat) => seat.endsWith("Gets this"))).toHaveLength(1);
+  expect(suggested.filter((seat) => seat.includes(", Gets this"))).toHaveLength(1);
   await expectAccessible(page, "group suggestion");
   await page.getByRole("button", { name: "Join this group" }).click();
 

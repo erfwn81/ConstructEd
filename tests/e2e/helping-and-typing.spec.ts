@@ -46,7 +46,7 @@ test("own words, the message rules, and offering help with no connection", async
   await page.getByRole("button", { name: "Monday evening" }).click();
   await page.getByRole("button", { name: "Find my group" }).click();
   await expect(page.getByText("You get this one. They'd like your help.")).toBeVisible();
-  expect((await readSeats(page)).filter((seat) => seat.endsWith("You, Gets this"))).toHaveLength(1);
+  expect((await readSeats(page)).filter((seat) => seat.includes(", You, Gets this"))).toHaveLength(1);
   await page.getByRole("button", { name: "Join this group" }).click();
   await expect(page.getByRole("heading", { name: "Your group on mitosis vs meiosis" })).toBeVisible();
   await page.getByRole("link", { name: "Class", exact: true }).click();
